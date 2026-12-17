@@ -1,0 +1,249 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import { ArrowLeft, Minus, Plus, Trash2 } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/hooks/useAuth';
+import { formatIDR, generateIdempotencyKey } from '@/lib/format';
+import type { OrderType, Product } from '@/types/database';
+import { Button, Card, PageHeader } from '@/components/ui';
+
+interface CartItem {
+  product: Product;
+  quantity: number;
+}
+
+export function NewOrderPage() {
+  const { businessId } = useAuth();
+  const navigate = useNavigate();
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [orderType, setOrderType] = useState<OrderType>('dine_in');
+  const [address, setAddress] = useState('');
+  const [notes, setNotes] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const { data: products, isLoading } = useQuery({
+    queryKey: ['active-products', businessId],
+    enabled: !!businessId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('products')
+        .select('*, product_categories(name)')
+        .eq('business_id', businessId!)
+        .eq('is_active', true)
+        .order('name');
+      if (error) throw error;
+      return data as Product[];
+    },
+  });
+
+  const addToCart = (product: Product) => {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.product.id === product.id);
+      if (existing) {
+        return prev.map((i) =>
+          i.product.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
+        );
+      }
+      return [...prev, { product, quantity: 1 }];
+    });
+  };
+
+  const updateQty = (productId: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((i) => (i.product.id === productId ? { ...i, quantity: i.quantity + delta } : i))
+        .filter((i) => i.quantity > 0)
+    );
+  };
+
+  const total = cart.reduce((sum, item) => sum + item.product.selling_price * item.quantity, 0);
+
+  const createOrderMutation = useMutation({
+    mutationFn: async () => {
+      if (orderType === 'delivery' && !address.trim()) {
+        throw new Error('Alamat wajib diisi untuk pesanan delivery.');
+      }
+      const { data, error } = await supabase.rpc('create_order_atomic', {
+        p_business_id: businessId,
+        p_customer_id: null,
+        p_items: cart.map((i) => ({ product_id: i.product.id, quantity: i.quantity })),
+        p_notes: notes || null,
+        p_idempotency_key: generateIdempotencyKey('ORD'),
+        p_order_type: orderType,
+        p_address: address.trim() || null,
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      navigate('/orders');
+    },
+    onError: (err) => setErrorMsg((err as Error).message),
+  });
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Buat Pesanan Baru"
+        description="Pilih menu untuk ditambahkan ke keranjang pesanan"
+        actions={
+          <Button variant="secondary" onClick={() => navigate('/orders')}>
+            <ArrowLeft className="h-4 w-4" />
+            Kembali
+          </Button>
+        }
+      />
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          {isLoading ? (
+            <div className="text-[13px] text-[#77736D]">Memuat menu...</div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {products?.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => addToCart(p)}
+                  className="flex flex-col items-start rounded-lg border border-[#E9E6E0] bg-white p-3.5 text-left transition-colors hover:border-[#A74738] hover:bg-[#FAF1EF]/40"
+                >
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-[#96918A]">
+                    {p.product_categories?.name ?? 'Menu'}
+                  </span>
+                  <span className="mt-1 text-[13px] font-semibold text-[#242424]">
+                    {p.name}
+                  </span>
+                  <span className="mt-2 text-[13px] font-semibold text-[#A74738] tabular-nums">
+                    {formatIDR(p.selling_price)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <Card className="flex h-fit flex-col justify-between space-y-4 p-4">
+          <div>
+            <h2 className="text-[14px] font-semibold text-[#242424]">Ringkasan Pesanan</h2>
+            {errorMsg && (
+              <div className="mt-2.5 rounded-md border border-[#F3D0D0] bg-[#FDF1F1] p-2.5 text-xs text-[#A32D2C]">
+                {errorMsg}
+              </div>
+            )}
+            <div className="mt-3 divide-y divide-[#E9E6E0]">
+              {cart.length === 0 ? (
+                <p className="py-6 text-center text-xs text-[#96918A]">
+                  Belum ada item dipilih.
+                </p>
+              ) : (
+                cart.map((item) => (
+                  <div
+                    key={item.product.id}
+                    className="flex items-center justify-between py-2.5"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="truncate text-[13px] font-medium text-[#242424]">
+                        {item.product.name}
+                      </div>
+                      <div className="text-xs text-[#77736D] tabular-nums">
+                        {formatIDR(item.product.selling_price)}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        onClick={() => updateQty(item.product.id, -1)}
+                        className="rounded border border-[#E9E6E0] p-1 text-[#77736D] hover:bg-[#F1EFEA]"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="w-6 text-center text-xs font-semibold tabular-nums">
+                        {item.quantity}
+                      </span>
+                      <button
+                        onClick={() => updateQty(item.product.id, 1)}
+                        className="rounded border border-[#E9E6E0] p-1 text-[#77736D] hover:bg-[#F1EFEA]"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                      <button
+                        onClick={() => updateQty(item.product.id, -item.quantity)}
+                        className="rounded p-1 text-[#A32D2C] hover:bg-[#FDF1F1]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-3 border-t border-[#E9E6E0] pt-3">
+            <div>
+              <label
+                htmlFor="order-type"
+                className="mb-1 block text-xs font-medium text-[#242424]"
+              >
+                Jenis Pesanan
+              </label>
+              <select
+                id="order-type"
+                value={orderType}
+                onChange={(e) => setOrderType(e.target.value as OrderType)}
+                className="w-full rounded-md border border-[#D8D3CA] bg-white px-3 py-2 text-[13px] text-[#242424] focus:border-[#A74738] focus:outline-none"
+              >
+                <option value="dine_in">Dine-in</option>
+                <option value="pickup">Pickup</option>
+                <option value="delivery">Delivery</option>
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="order-address"
+                className="mb-1 block text-xs font-medium text-[#242424]"
+              >
+                Alamat{' '}
+                {orderType === 'delivery' ? (
+                  <span className="text-[#A32D2C]">*</span>
+                ) : (
+                  <span className="text-[#96918A]">(opsional)</span>
+                )}
+              </label>
+              <textarea
+                id="order-address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Masukkan alamat pelanggan..."
+                rows={2}
+                required={orderType === 'delivery'}
+                className="w-full rounded-md border border-[#D8D3CA] bg-white px-3 py-2 text-[13px] text-[#242424] placeholder:text-[#96918A] focus:border-[#A74738] focus:outline-none"
+              />
+            </div>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Catatan pesanan (opsional)..."
+              rows={2}
+              className="w-full rounded-md border border-[#D8D3CA] bg-white px-3 py-2 text-[13px] text-[#242424] placeholder:text-[#96918A] focus:border-[#A74738] focus:outline-none"
+            />
+            <div className="flex items-center justify-between text-[15px] font-semibold text-[#242424]">
+              <span>Total</span>
+              <span className="tabular-nums">{formatIDR(total)}</span>
+            </div>
+            <Button
+              onClick={() => createOrderMutation.mutate()}
+              disabled={
+                cart.length === 0 ||
+                createOrderMutation.isPending ||
+                (orderType === 'delivery' && !address.trim())
+              }
+              className="w-full py-2.5"
+            >
+              {createOrderMutation.isPending ? 'Menyimpan...' : 'Simpan Pesanan'}
+            </Button>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
