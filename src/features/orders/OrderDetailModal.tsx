@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Printer } from 'lucide-react';
+import { Printer, Pencil, Ban } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { formatDateTime, formatIDR } from '@/lib/format';
@@ -13,6 +13,7 @@ import {
   getPaymentStatus,
 } from './orderReceiptUtils';
 import { ThermalReceiptPreview } from './ThermalReceiptPreview';
+import { OwnerCompletedOrderModal } from './OwnerCompletedOrderModal';
 
 interface OrderDetailModalProps {
   order: Order | null;
@@ -25,11 +26,14 @@ export function OrderDetailModal({
   onClose,
   statusVariant,
 }: OrderDetailModalProps) {
-  const { businessId } = useAuth();
+  const { businessId, role } = useAuth();
+  const isOwner = role === 'owner';
   const [showReceipt, setShowReceipt] = useState(false);
+  const [ownerActionMode, setOwnerActionMode] = useState<'edit' | 'void' | null>(null);
 
   useEffect(() => {
     setShowReceipt(false);
+    setOwnerActionMode(null);
   }, [order?.id]);
 
   const { data: orderDetail, isLoading, isError, error } = useQuery({
@@ -95,6 +99,21 @@ export function OrderDetailModal({
         .single();
       if (error) throw error;
       return data as BusinessInfo;
+    },
+  });
+
+  const { data: corrections = [] } = useQuery({
+    queryKey: ['order-corrections', businessId, order?.id],
+    enabled: isOwner && !!order?.id && !!businessId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('order_corrections')
+        .select('id, correction_type, corrected_at, reason, financial_impact, status')
+        .eq('business_id', businessId!)
+        .eq('order_id', order!.id)
+        .order('corrected_at', { ascending: false });
+      if (error) throw error;
+      return data ?? [];
     },
   });
 
@@ -327,8 +346,50 @@ export function OrderDetailModal({
             </div>
           )}
 
+          {/* Owner-only Internal Correction History */}
+          {isOwner && corrections.length > 0 && (
+            <div>
+              <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#77736D]">
+                Riwayat Koreksi Internal (Khusus Owner)
+              </div>
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-xs">
+                {corrections.map((c: { id: string; correction_type: string; corrected_at: string; reason: string }) => (
+                  <div key={c.id} className="border-b border-amber-200/60 pb-1.5 last:border-b-0 last:pb-0">
+                    <div className="flex justify-between font-medium text-[#242424]">
+                      <span>
+                        {c.correction_type === 'edit_completed' ? 'Edit Pesanan Selesai' : 'Pembatalan (Void)'}
+                      </span>
+                      <span className="text-[#77736D]">{formatDateTime(c.corrected_at)}</span>
+                    </div>
+                    <div className="text-[#5C5852]">Alasan: {c.reason}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E9E6E0] pt-3">
+            {isOwner && (orderDetail?.status ?? order.status) === 'completed' && (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => setOwnerActionMode('edit')}
+                  disabled={isLoading || !orderDetail}
+                >
+                  <Pencil className="h-4 w-4" />
+                  Edit Pesanan Selesai
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => setOwnerActionMode('void')}
+                  disabled={isLoading || !orderDetail}
+                >
+                  <Ban className="h-4 w-4" />
+                  Batalkan Pesanan
+                </Button>
+              </>
+            )}
             <Button variant="secondary" onClick={onClose}>
               Tutup
             </Button>
@@ -342,6 +403,15 @@ export function OrderDetailModal({
           </div>
         </div>
       )}
+
+      <OwnerCompletedOrderModal
+        mode={ownerActionMode}
+        orderDetail={orderDetail ?? null}
+        onClose={() => setOwnerActionMode(null)}
+        onSuccess={() => {
+          setOwnerActionMode(null);
+        }}
+      />
     </Modal>
   );
 }
