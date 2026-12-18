@@ -23,6 +23,15 @@ export interface BusinessMember {
   };
 }
 
+export interface ProductCategory {
+  id: string;
+  business_id: string;
+  name: string;
+  description: string | null;
+  sort_order: number;
+  is_active: boolean;
+}
+
 export interface Product {
   id: string;
   business_id: string;

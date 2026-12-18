@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { ArrowLeft, Minus, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Minus, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { formatIDR, generateIdempotencyKey } from '@/lib/format';
-import type { OrderType, Product } from '@/types/database';
+import type { OrderType, Product, ProductCategory } from '@/types/database';
 import { Button, Card, PageHeader } from '@/components/ui';
+import { evaluatePromosForCart, type PromoRecord } from '@/features/promos/promoUtils';
 
 interface CartItem {
   product: Product;
@@ -21,6 +22,8 @@ export function NewOrderPage() {
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const { data: products, isLoading } = useQuery({
     queryKey: ['active-products', businessId],
@@ -36,6 +39,58 @@ export function NewOrderPage() {
       return data as Product[];
     },
   });
+
+  const { data: categories } = useQuery({
+    queryKey: ['active-product-categories', businessId],
+    enabled: !!businessId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('product_categories')
+        .select('id, name')
+        .eq('business_id', businessId!)
+        .eq('is_active', true)
+        .order('sort_order')
+        .order('name');
+      if (error) throw error;
+      return data as Pick<ProductCategory, 'id' | 'name'>[];
+    },
+  });
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (products ?? []).filter((p) => {
+      const matchesCategory =
+        selectedCategoryId === 'all' || p.category_id === selectedCategoryId;
+      const matchesSearch =
+        !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q);
+      return matchesCategory && matchesSearch;
+    });
+  }, [products, selectedCategoryId, searchQuery]);
+
+  const { data: activePromos = [] } = useQuery({
+    queryKey: ['active-promos', businessId],
+    enabled: !!businessId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('promos')
+        .select('*')
+        .eq('business_id', businessId!)
+        .eq('is_active', true);
+      if (error) throw error;
+      return (data ?? []) as PromoRecord[];
+    },
+  });
+
+  const productsById = (products ?? []).reduce<Record<string, Product>>((acc, p) => {
+    acc[p.id] = p;
+    return acc;
+  }, {});
+
+  const appliedPromos = evaluatePromosForCart(
+    activePromos,
+    cart.map((c) => ({ product_id: c.product.id, quantity: c.quantity })),
+    productsById
+  );
 
   const addToCart = (product: Product) => {
     setCart((prev) => {
@@ -96,12 +151,57 @@ export function NewOrderPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+        <div className="space-y-3 lg:col-span-2">
+          {/* Search & Category Tabs */}
+          <div className="space-y-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#96918A]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari menu..."
+                className="w-full rounded-md border border-[#E9E6E0] bg-white py-2 pl-9 pr-3 text-[13px] text-[#242424] focus:border-[#A74738] focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryId('all')}
+                className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  selectedCategoryId === 'all'
+                    ? 'bg-[#A74738] text-white'
+                    : 'border border-[#E9E6E0] bg-white text-[#77736D] hover:bg-[#F7F6F2] hover:text-[#242424]'
+                }`}
+              >
+                Semua
+              </button>
+              {(categories ?? []).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategoryId(cat.id)}
+                  className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    selectedCategoryId === cat.id
+                      ? 'bg-[#A74738] text-white'
+                      : 'border border-[#E9E6E0] bg-white text-[#77736D] hover:bg-[#F7F6F2] hover:text-[#242424]'
+                  }`}
+                >
+                  {cat.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {isLoading ? (
             <div className="text-[13px] text-[#77736D]">Memuat menu...</div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="rounded-lg border border-[#E9E6E0] bg-white p-6 text-center text-[13px] text-[#96918A]">
+              Tidak ada menu yang cocok.
+            </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              {products?.map((p) => (
+              {filteredProducts.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => addToCart(p)}
@@ -176,6 +276,26 @@ export function NewOrderPage() {
                 ))
               )}
             </div>
+
+            {appliedPromos.length > 0 && (
+              <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                  <Tag className="h-3.5 w-3.5" />
+                  Promo Diterapkan Otomatis
+                </div>
+                {appliedPromos.map((ap) => (
+                  <div
+                    key={ap.promo_id}
+                    className="flex items-center justify-between text-xs text-emerald-900"
+                  >
+                    <span>
+                      {ap.promo_name}: <strong>+{ap.free_quantity}x {ap.free_product_name}</strong>
+                    </span>
+                    <span className="font-semibold">Rp 0</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="space-y-3 border-t border-[#E9E6E0] pt-3">

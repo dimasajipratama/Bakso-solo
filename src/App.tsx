@@ -8,6 +8,7 @@ import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { OrdersPage } from '@/features/orders/OrdersPage';
 import { NewOrderPage } from '@/features/orders/NewOrderPage';
 import { ProductsPage } from '@/features/products/ProductsPage';
+import { PromosPage } from '@/features/promos/PromosPage';
 import { InventoryPage } from '@/features/inventory/InventoryPage';
 import { PurchasingPage } from '@/features/purchasing/PurchasingPage';
 import { FinancePage } from '@/features/finance/FinancePage';
@@ -48,6 +49,7 @@ export function App() {
                 <Route element={<ProtectedRoute requiredPermission="products.view" />}>
                   <Route path="/products" element={<ProductsPage />} />
                   <Route path="/products/categories" element={<ProductsPage />} />
+                  <Route path="/promos" element={<PromosPage />} />
                 </Route>
                 <Route element={<ProtectedRoute requiredPermission="inventory.view" />}>
                   <Route path="/inventory" element={<InventoryPage />} />

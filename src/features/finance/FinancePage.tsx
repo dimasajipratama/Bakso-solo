@@ -43,19 +43,47 @@ export function FinancePage() {
   const [voidReason, setVoidReason] = useState('');
   const [voidError, setVoidError] = useState<string | null>(null);
 
-  const { data: transactions, isLoading } = useQuery({
-    queryKey: ['financial-transactions', businessId],
+  const [datePreset, setDatePreset] = useState<'all' | 'today' | '7d' | 'month' | 'custom'>('all');
+  const [startDate, setStartDate] = useState(getTodayDate);
+  const [endDate, setEndDate] = useState(getTodayDate);
+  const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
+
+  const getDateRange = () => {
+    const today = getTodayDate();
+    if (datePreset === 'today') return { from: today, to: today };
+    if (datePreset === '7d') {
+      const d = new Date();
+      d.setDate(d.getDate() - 6);
+      return { from: d.toISOString().split('T')[0], to: today };
+    }
+    if (datePreset === 'month') {
+      const d = new Date();
+      return { from: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`, to: today };
+    }
+    if (datePreset === 'custom') return { from: startDate, to: endDate };
+    return null;
+  };
+
+  const { data: transactions, isLoading, isError, error } = useQuery({
+    queryKey: ['financial-transactions', businessId, datePreset, startDate, endDate, typeFilter],
     enabled: !!businessId,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from('financial_transactions')
         .select('*, financial_categories(name)')
-        .eq('business_id', businessId!)
+        .eq('business_id', businessId!);
+
+      const range = getDateRange();
+      if (range?.from) query = query.gte('tx_date', range.from);
+      if (range?.to) query = query.lte('tx_date', range.to);
+      if (typeFilter !== 'all') query = query.eq('tx_type', typeFilter);
+
+      const { data, error } = await query
         .order('tx_date', { ascending: false })
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(200);
       if (error) throw error;
-      return data as FinancialTransaction[];
+      return data as Array<FinancialTransaction & { source_type?: string | null }>;
     },
   });
 
@@ -81,6 +109,8 @@ export function FinancePage() {
     queryClient.invalidateQueries({ queryKey: ['cash-sessions'] });
     queryClient.invalidateQueries({ queryKey: ['open-cash-session', businessId] });
     queryClient.invalidateQueries({ queryKey: ['journal-entries'] });
+    queryClient.invalidateQueries({ queryKey: ['journals'] });
+    queryClient.invalidateQueries({ queryKey: ['trial-balance'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
@@ -201,6 +231,76 @@ export function FinancePage() {
         }
       />
 
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E9E6E0] bg-white p-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'all', label: 'Semua' },
+            { id: 'today', label: 'Hari Ini' },
+            { id: '7d', label: '7 Hari Terakhir' },
+            { id: 'month', label: 'Bulan Ini' },
+            { id: 'custom', label: 'Rentang Tanggal' },
+          ].map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => setDatePreset(preset.id as typeof datePreset)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                datePreset === preset.id
+                  ? 'bg-[#A74738] text-white'
+                  : 'border border-[#E9E6E0] bg-[#F7F6F2] text-[#77736D] hover:text-[#242424]'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+          {datePreset === 'custom' && (
+            <div className="flex items-center gap-1.5 pl-1">
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="rounded-md border border-[#E9E6E0] px-2 py-1 text-xs text-[#242424]"
+              />
+              <span className="text-xs text-[#96918A]">s/d</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="rounded-md border border-[#E9E6E0] px-2 py-1 text-xs text-[#242424]"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {[
+            { id: 'all', label: 'Semua Tipe' },
+            { id: 'income', label: 'Pemasukan' },
+            { id: 'expense', label: 'Pengeluaran' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTypeFilter(t.id as typeof typeFilter)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                typeFilter === t.id
+                  ? 'bg-[#242424] text-white'
+                  : 'border border-[#E9E6E0] bg-white text-[#77736D] hover:bg-[#F7F6F2]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {isError && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>Gagal memuat transaksi: {(error as Error)?.message ?? 'Terjadi kesalahan'}</span>
+        </div>
+      )}
+
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[13px]">
@@ -210,6 +310,7 @@ export function FinancePage() {
                 <th className="px-4 py-2.5">Tanggal</th>
                 <th className="px-4 py-2.5">Tipe</th>
                 <th className="px-4 py-2.5">Kategori</th>
+                <th className="px-4 py-2.5">Sumber</th>
                 <th className="px-4 py-2.5">Metode</th>
                 <th className="px-4 py-2.5">Deskripsi</th>
                 <th className="px-4 py-2.5 text-right">Jumlah</th>
@@ -219,13 +320,13 @@ export function FinancePage() {
             <tbody className="divide-y divide-[#E9E6E0]">
               {isLoading ? (
                 <tr>
-                  <td colSpan={canCreate || canDelete ? 8 : 7} className="px-4 py-8 text-center text-[#96918A]">
+                  <td colSpan={canCreate || canDelete ? 9 : 8} className="px-4 py-8 text-center text-[#96918A]">
                     Memuat transaksi...
                   </td>
                 </tr>
               ) : (transactions ?? []).length === 0 ? (
                 <tr>
-                  <td colSpan={canCreate || canDelete ? 8 : 7}>
+                  <td colSpan={canCreate || canDelete ? 9 : 8}>
                     <EmptyState
                       icon={Wallet}
                       title="Belum ada transaksi keuangan"
@@ -259,6 +360,17 @@ export function FinancePage() {
                       </td>
                       <td className="px-4 py-2.5 text-[#242424]">
                         {tx.financial_categories?.name ?? '-'}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs text-[#77736D]">
+                        {tx.source_type === 'payment'
+                          ? 'Penjualan'
+                          : tx.source_type === 'purchase'
+                            ? 'Pembelian'
+                            : tx.source_type === 'supplier_payment'
+                              ? 'Pelunasan Utang'
+                              : tx.is_sudden_expense
+                                ? 'Pengeluaran Mendadak'
+                                : 'Manual'}
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium uppercase text-[#77736D]">
                         {tx.payment_method === 'bank_transfer' ? 'Transfer' : tx.payment_method === 'cash' ? 'Tunai' : tx.payment_method}

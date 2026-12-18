@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen } from 'lucide-react';
+import { AlertCircle, BookOpen } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { formatIDR, formatDate } from '@/lib/format';
@@ -10,7 +10,7 @@ export function AccountingPage() {
   const { businessId } = useAuth();
   const [tab, setTab] = useState<'trial_balance' | 'journals' | 'coa'>('trial_balance');
 
-  const { data: trialBalance, isLoading: tbLoading } = useQuery({
+  const { data: trialBalance, isLoading: tbLoading, isError: tbIsError, error: tbError } = useQuery({
     queryKey: ['trial-balance', businessId],
     enabled: !!businessId && tab === 'trial_balance',
     queryFn: async () => {
@@ -30,22 +30,23 @@ export function AccountingPage() {
     },
   });
 
-  const { data: journals, isLoading: jrnLoading } = useQuery({
+  const { data: journals, isLoading: jrnLoading, isError: jrnIsError, error: jrnError } = useQuery({
     queryKey: ['journals', businessId],
     enabled: !!businessId && tab === 'journals',
     queryFn: async () => {
       const { data, error } = await supabase
         .from('journal_entries')
-        .select('*')
+        .select('*, journal_lines(id, debit, credit, description, accounts(code, name))')
         .eq('business_id', businessId!)
         .order('entry_date', { ascending: false })
+        .order('created_at', { ascending: false })
         .limit(50);
       if (error) throw error;
       return data;
     },
   });
 
-  const { data: accounts, isLoading: coaLoading } = useQuery({
+  const { data: accounts, isLoading: coaLoading, isError: coaIsError, error: coaError } = useQuery({
     queryKey: ['accounts', businessId],
     enabled: !!businessId && tab === 'coa',
     queryFn: async () => {
@@ -58,6 +59,11 @@ export function AccountingPage() {
       return data;
     },
   });
+
+  const activeError =
+    (tab === 'trial_balance' && tbIsError ? tbError : null) ||
+    (tab === 'journals' && jrnIsError ? jrnError : null) ||
+    (tab === 'coa' && coaIsError ? coaError : null);
 
   return (
     <div className="space-y-4">
@@ -85,6 +91,13 @@ export function AccountingPage() {
           </button>
         ))}
       </div>
+
+      {activeError && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>Gagal memuat data akuntansi: {(activeError as Error)?.message ?? 'Terjadi kesalahan'}</span>
+        </div>
+      )}
 
       {tab === 'trial_balance' && (
         <Card className="overflow-hidden">
