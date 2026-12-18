@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
-  CheckCircle,
   XCircle,
   CreditCard,
   ShoppingBag,
@@ -11,6 +10,7 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Clock,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -18,6 +18,13 @@ import { formatIDR, formatDateTime, generateIdempotencyKey } from '@/lib/format'
 import type { Order, PaymentMethod } from '@/types/database';
 import { Badge, Button, Card, EmptyState, Modal, PageHeader } from '@/components/ui';
 import { OrderDetailModal } from './OrderDetailModal';
+import {
+  ORDER_FILTER_OPTIONS,
+  formatCountdown,
+  formatJakartaTime,
+  getOrderStatusLabel,
+  getRemainingSeconds,
+} from './orderStatusUtils';
 
 function getTodayJakartaYMD(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -52,9 +59,8 @@ export function OrdersPage() {
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
-  const [overrideStock, setOverrideStock] = useState(false);
-  const [overrideReason, setOverrideReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const { data: dateOrders, isLoading } = useQuery({
     queryKey: ['orders', businessId, selectedDate],
@@ -85,6 +91,25 @@ export function OrdersPage() {
     if (statusFilter === 'all') return list;
     return list.filter((o) => o.status === statusFilter);
   }, [dateOrders, statusFilter]);
+
+  useEffect(() => {
+    const processingOrders = (dateOrders ?? []).filter((o) => o.status === 'processing');
+    if (processingOrders.length === 0) return;
+
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      const anyDue = processingOrders.some(
+        (o) => getRemainingSeconds(o.processing_started_at, o.processing_duration_seconds ?? 300, current) <= 0
+      );
+      if (anyDue) {
+        queryClient.invalidateQueries({ queryKey: ['orders'] });
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [dateOrders, queryClient]);
 
   const dailySummary = useMemo(() => {
     const list = dateOrders ?? [];
@@ -124,25 +149,6 @@ export function OrdersPage() {
       setActionError(null);
       setSelectedOrder(null);
       setPayAmount('');
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-    },
-    onError: (err) => setActionError((err as Error).message),
-  });
-
-  const completeMutation = useMutation({
-    mutationFn: async (orderId: string) => {
-      const { error } = await supabase.rpc('complete_order_atomic', {
-        p_business_id: businessId,
-        p_order_id: orderId,
-        p_override_stock: overrideStock,
-        p_override_reason: overrideStock ? overrideReason : null,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      setActionError(null);
-      setOverrideStock(false);
-      setOverrideReason('');
       queryClient.invalidateQueries({ queryKey: ['orders'] });
     },
     onError: (err) => setActionError((err as Error).message),
@@ -198,17 +204,17 @@ export function OrdersPage() {
       {/* Filter Tabs & Date Picker */}
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-1.5">
-          {['all', 'pending', 'processing', 'completed', 'cancelled'].map((st) => (
+          {ORDER_FILTER_OPTIONS.map((opt) => (
             <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
-                statusFilter === st
+              key={opt.value}
+              onClick={() => setStatusFilter(opt.value)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                statusFilter === opt.value
                   ? 'bg-[#A74738] text-white'
                   : 'border border-[#E9E6E0] bg-white text-[#77736D] hover:bg-[#F1EFEA] hover:text-[#242424]'
               }`}
             >
-              {st === 'all' ? 'Semua' : st}
+              {opt.label}
             </button>
           ))}
         </div>
@@ -335,8 +341,27 @@ export function OrdersPage() {
                       <span className="font-mono text-xs font-semibold text-[#242424]">
                         {order.order_number}
                       </span>
-                      <Badge variant={statusVariant(order.status)}>{order.status}</Badge>
+                      <Badge variant={statusVariant(order.status)}>
+                        {getOrderStatusLabel(order.status)}
+                      </Badge>
                     </div>
+                    {order.status === 'processing' && order.processing_started_at && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#2F5E8E]">
+                        <span className="inline-flex items-center gap-1 font-medium tabular-nums">
+                          <Clock className="h-3 w-3" />
+                          {formatCountdown(
+                            getRemainingSeconds(
+                              order.processing_started_at,
+                              order.processing_duration_seconds ?? 300,
+                              nowMs
+                            )
+                          )}
+                        </span>
+                        <span className="text-[#77736D]">
+                          Mulai {formatJakartaTime(order.processing_started_at)} • Selesai otomatis
+                        </span>
+                      </div>
+                    )}
                     <p className="mt-1 truncate text-[13px] text-[#77736D]">
                       {order.customers?.name ?? 'Umum'}
                     </p>
@@ -378,17 +403,8 @@ export function OrdersPage() {
                           Bayar
                         </Button>
                       )}
-                    {order.status === 'pending' && hasPermission('orders.update') && (
-                      <Button
-                        size="sm"
-                        onClick={() => completeMutation.mutate(order.id)}
-                        className="bg-[#1E6B47] hover:bg-[#18583B]"
-                      >
-                        <CheckCircle className="h-3.5 w-3.5" />
-                        Selesai
-                      </Button>
-                    )}
-                    {order.status === 'pending' && hasPermission('orders.cancel') && (
+                    {(order.status === 'pending' || order.status === 'processing') &&
+                      hasPermission('orders.cancel') && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -447,7 +463,28 @@ export function OrdersPage() {
                       {order.customers?.name ?? 'Umum'}
                     </td>
                     <td className="px-4 py-2.5">
-                      <Badge variant={statusVariant(order.status)}>{order.status}</Badge>
+                      <div className="space-y-1">
+                        <Badge variant={statusVariant(order.status)}>
+                          {getOrderStatusLabel(order.status)}
+                        </Badge>
+                        {order.status === 'processing' && order.processing_started_at && (
+                          <div className="flex flex-col text-[11px] text-[#2F5E8E]">
+                            <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
+                              <Clock className="h-3 w-3" />
+                              {formatCountdown(
+                                getRemainingSeconds(
+                                  order.processing_started_at,
+                                  order.processing_duration_seconds ?? 300,
+                                  nowMs
+                                )
+                              )}
+                            </span>
+                            <span className="text-[10px] text-[#77736D]">
+                              Mulai {formatJakartaTime(order.processing_started_at)} • Otomatis
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-2.5 text-right font-medium text-[#242424] tabular-nums">
                       {formatIDR(order.total_amount)}
@@ -483,17 +520,8 @@ export function OrdersPage() {
                               Bayar
                             </Button>
                           )}
-                        {order.status === 'pending' && hasPermission('orders.update') && (
-                          <Button
-                            size="sm"
-                            onClick={() => completeMutation.mutate(order.id)}
-                            className="bg-[#1E6B47] hover:bg-[#18583B]"
-                          >
-                            <CheckCircle className="h-3.5 w-3.5" />
-                            Selesai
-                          </Button>
-                        )}
-                        {order.status === 'pending' && hasPermission('orders.cancel') && (
+                        {(order.status === 'pending' || order.status === 'processing') &&
+                          hasPermission('orders.cancel') && (
                           <Button
                             variant="ghost"
                             size="sm"

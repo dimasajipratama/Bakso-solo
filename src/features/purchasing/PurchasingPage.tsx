@@ -4,6 +4,12 @@ import { Eye, Plus, Trash2, Truck, UserPlus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { formatIDR, formatDateTime } from '@/lib/format';
+import {
+  convertQuantityToBase,
+  convertUnitCostToBase,
+  getConversionMultiplier,
+  type UnitConversion,
+} from '@/lib/units';
 import { Badge, Button, Card, EmptyState, Modal, PageHeader } from '@/components/ui';
 
 interface SupplierRow {
@@ -142,6 +148,19 @@ export function PurchasingPage() {
     },
   });
 
+  const { data: unitConversions } = useQuery({
+    queryKey: ['unit-conversions', businessId],
+    enabled: !!businessId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('unit_conversions')
+        .select('from_unit_id, to_unit_id, multiplier')
+        .eq('business_id', businessId!);
+      if (error) throw error;
+      return data as UnitConversion[];
+    },
+  });
+
   const { data: detailItems, isLoading: isLoadingDetail } = useQuery({
     queryKey: ['purchase-items', detailPurchase?.id],
     enabled: !!detailPurchase?.id,
@@ -195,12 +214,29 @@ export function PurchasingPage() {
         if (!item.unit_id) throw new Error(`Baris ${idx + 1}: pilih satuan.`);
         if (Number.isNaN(qty) || qty <= 0) throw new Error(`Baris ${idx + 1}: jumlah harus > 0.`);
         if (Number.isNaN(cost) || cost < 0) throw new Error(`Baris ${idx + 1}: harga beli harus >= 0.`);
+
+        const ing = ingredients?.find((i) => i.id === item.ingredient_id);
+        if (!ing) throw new Error(`Baris ${idx + 1}: bahan baku tidak ditemukan.`);
+
+        const multiplier = getConversionMultiplier(
+          item.unit_id,
+          ing.base_unit_id,
+          unitConversions ?? [],
+        );
+        const baseQty = convertQuantityToBase(
+          qty,
+          item.unit_id,
+          ing.base_unit_id,
+          unitConversions ?? [],
+        );
+        const baseUnitCost = convertUnitCostToBase(cost, multiplier);
+
         return {
           ingredient_id: item.ingredient_id,
           unit_id: item.unit_id,
           quantity: qty,
-          base_quantity: qty,
-          unit_cost: cost,
+          base_quantity: baseQty,
+          unit_cost: baseUnitCost,
         };
       });
 

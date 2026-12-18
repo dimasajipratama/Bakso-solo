@@ -4,6 +4,7 @@ import { AlertTriangle, Boxes, Edit2, Plus, SlidersHorizontal } from 'lucide-rea
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { formatIDR } from '@/lib/format';
+import { isBaseUnit } from '@/lib/units';
 import type { Ingredient } from '@/types/database';
 import { Badge, Button, Card, EmptyState, Modal, PageHeader } from '@/components/ui';
 
@@ -11,6 +12,7 @@ interface UnitRow {
   id: string;
   code: string;
   name: string;
+  is_base: boolean;
 }
 
 export function InventoryPage() {
@@ -60,13 +62,15 @@ export function InventoryPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('units')
-        .select('id, code, name')
+        .select('id, code, name, is_base')
         .eq('business_id', businessId!)
         .order('name');
       if (error) throw error;
       return data as UnitRow[];
     },
   });
+
+  const baseUnits = (units ?? []).filter(isBaseUnit);
 
   const openAddModal = () => {
     setEditingIngredient(null);
@@ -122,6 +126,35 @@ export function InventoryPage() {
       }
 
       if (editingIngredient) {
+        if (baseUnitId !== editingIngredient.base_unit_id) {
+          const [movRes, poRes, recRes] = await Promise.all([
+            supabase
+              .from('inventory_movements')
+              .select('id', { count: 'exact', head: true })
+              .eq('business_id', businessId)
+              .eq('ingredient_id', editingIngredient.id),
+            supabase
+              .from('purchase_items')
+              .select('id', { count: 'exact', head: true })
+              .eq('business_id', businessId)
+              .eq('ingredient_id', editingIngredient.id),
+            supabase
+              .from('recipe_items')
+              .select('id', { count: 'exact', head: true })
+              .eq('business_id', businessId)
+              .eq('ingredient_id', editingIngredient.id),
+          ]);
+          const isUsed =
+            (movRes.count ?? 0) > 0 ||
+            (poRes.count ?? 0) > 0 ||
+            (recRes.count ?? 0) > 0;
+          if (isUsed) {
+            throw new Error(
+              'Satuan dasar tidak dapat diubah karena bahan sudah digunakan dalam transaksi atau resep.',
+            );
+          }
+        }
+
         const { error: updateError } = await supabase
           .from('ingredients')
           .update({
@@ -381,7 +414,7 @@ export function InventoryPage() {
                 className="w-full rounded-md border border-[#D8D3C8] bg-white px-3 py-2 text-sm text-[#242424] focus:border-[#242424] focus:outline-none"
               >
                 <option value="">Pilih satuan</option>
-                {units?.map((u) => (
+                {baseUnits.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name} ({u.code})
                   </option>

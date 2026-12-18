@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Printer, Pencil, Ban } from 'lucide-react';
+import { Printer, Pencil, Ban, Clock } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { formatDateTime, formatIDR } from '@/lib/format';
@@ -14,6 +14,12 @@ import {
 } from './orderReceiptUtils';
 import { ThermalReceiptPreview } from './ThermalReceiptPreview';
 import { OwnerCompletedOrderModal } from './OwnerCompletedOrderModal';
+import {
+  formatCountdown,
+  formatJakartaTime,
+  getOrderStatusLabel,
+  getRemainingSeconds,
+} from './orderStatusUtils';
 
 interface OrderDetailModalProps {
   order: Order | null;
@@ -27,6 +33,7 @@ export function OrderDetailModal({
   statusVariant,
 }: OrderDetailModalProps) {
   const { businessId, role } = useAuth();
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const isOwner = role === 'owner';
   const [showReceipt, setShowReceipt] = useState(false);
   const [ownerActionMode, setOwnerActionMode] = useState<'edit' | 'void' | null>(null);
@@ -118,6 +125,14 @@ export function OrderDetailModal({
   });
 
   const activeOrder = orderDetail ?? (order ? { ...order, order_items: [], order_promos: [], payments: [] } : null);
+
+  useEffect(() => {
+    if (activeOrder?.status !== 'processing') return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeOrder?.status]);
   const paymentStatus = activeOrder
     ? getPaymentStatus(activeOrder.total_amount, activeOrder.paid_amount)
     : null;
@@ -158,7 +173,9 @@ export function OrderDetailModal({
             <div>
               <div className="text-xs text-[#96918A]">Status Pesanan</div>
               <div className="mt-0.5">
-                <Badge variant={statusVariant(order.status)}>{order.status}</Badge>
+                <Badge variant={statusVariant(activeOrder?.status ?? order.status)}>
+                  {getOrderStatusLabel(activeOrder?.status ?? order.status)}
+                </Badge>
               </div>
             </div>
             <div>
@@ -170,6 +187,36 @@ export function OrderDetailModal({
               </div>
             </div>
           </div>
+
+          {(activeOrder?.status ?? order.status) === 'processing' &&
+            (activeOrder?.processing_started_at ?? order.processing_started_at) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D4E3F3] bg-[#F2F7FC] px-3.5 py-2.5 text-xs text-[#2F5E8E]">
+                <div className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 shrink-0" />
+                  <div>
+                    <span className="font-semibold">Sedang Diproses</span>
+                    <span className="ml-2 text-[#546E8A]">
+                      Mulai{' '}
+                      {formatJakartaTime(
+                        activeOrder?.processing_started_at ?? order.processing_started_at
+                      )}{' '}
+                      WIB • Selesai otomatis
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono text-sm font-bold tabular-nums">
+                  {formatCountdown(
+                    getRemainingSeconds(
+                      activeOrder?.processing_started_at ?? order.processing_started_at,
+                      activeOrder?.processing_duration_seconds ??
+                        order.processing_duration_seconds ??
+                        300,
+                      nowMs
+                    )
+                  )}
+                </span>
+              </div>
+            )}
 
           {/* Customer & Order Type */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

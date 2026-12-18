@@ -79,6 +79,8 @@ export interface Order {
   stock_deducted: boolean;
   stock_override_used: boolean;
   created_at: string;
+  processing_started_at?: string | null;
+  processing_duration_seconds?: number;
   completed_at: string | null;
   customers?: { name: string; phone?: string | null } | null;
 }
