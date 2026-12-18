@@ -250,9 +250,9 @@ export function StaffPage() {
   if (currentUserRole === 'pic') {
     return (
       <Card className="p-8 text-center">
-        <ShieldCheck className="mx-auto h-8 w-8 text-slate-400" />
-        <h2 className="mt-3 text-base font-semibold text-slate-900">Akses Terbatas</h2>
-        <p className="mt-1 text-sm text-slate-500">
+        <ShieldCheck className="mx-auto h-8 w-8 text-[#96918A]" />
+        <h2 className="mt-3 text-base font-semibold text-[#242424]">Akses Terbatas</h2>
+        <p className="mt-1 text-[13px] text-[#77736D]">
           Role PIC tidak memiliki akses ke halaman manajemen staff.
         </p>
       </Card>
@@ -281,10 +281,10 @@ export function StaffPage() {
 
       {feedback && (
         <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${
+          className={`flex items-center justify-between rounded-lg border px-4 py-3 text-[13px] ${
             feedback.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
+              ? 'border-[#CCE5D7] bg-[#EEF7F2] text-[#1E6B47]'
+              : 'border-[#F3D0D0] bg-[#FDF1F1] text-[#A32D2C]'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -301,7 +301,7 @@ export function StaffPage() {
       )}
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+        <div className="rounded-lg border border-[#F3D0D0] bg-[#FDF1F1] p-4 text-[13px] text-[#A32D2C]">
           Gagal memuat daftar staff: {(error as Error).message}
         </div>
       )}

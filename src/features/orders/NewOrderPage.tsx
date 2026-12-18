@@ -210,23 +210,39 @@ export function NewOrderPage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              {filteredProducts.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => addToCart(p)}
-                  className="flex flex-col items-start rounded-lg border border-[#E9E6E0] bg-white p-3.5 text-left transition-colors hover:border-[#A74738] hover:bg-[#FAF1EF]/40"
-                >
-                  <span className="text-[11px] font-medium uppercase tracking-wider text-[#96918A]">
-                    {p.product_categories?.name ?? 'Menu'}
-                  </span>
-                  <span className="mt-1 text-[13px] font-semibold text-[#242424]">
-                    {p.name}
-                  </span>
-                  <span className="mt-2 text-[13px] font-semibold text-[#A74738] tabular-nums">
-                    {formatIDR(p.selling_price)}
-                  </span>
-                </button>
-              ))}
+              {filteredProducts.map((p) => {
+                const inCartQty = cart.find((c) => c.product.id === p.id)?.quantity ?? 0;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => addToCart(p)}
+                    className={`relative flex flex-col items-start rounded-lg border p-3.5 text-left transition-all duration-150 hover:border-[#A74738] hover:bg-[#FAF1EF]/40 ${
+                      inCartQty > 0
+                        ? 'border-[#A74738]/60 bg-[#FAF1EF]/30'
+                        : 'border-[#E9E6E0] bg-white'
+                    }`}
+                  >
+                    {inCartQty > 0 && (
+                      <span
+                        key={inCartQty}
+                        className="animate-ui-pop absolute right-2.5 top-2.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#A74738] px-1.5 text-[11px] font-semibold text-white tabular-nums"
+                      >
+                        {inCartQty}
+                      </span>
+                    )}
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-[#96918A]">
+                      {p.product_categories?.name ?? 'Menu'}
+                    </span>
+                    <span className="mt-1 pr-6 text-[13px] font-semibold text-[#242424]">
+                      {p.name}
+                    </span>
+                    <span className="mt-2 text-[13px] font-semibold text-[#A74738] tabular-nums">
+                      {formatIDR(p.selling_price)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -260,23 +276,32 @@ export function NewOrderPage() {
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
+                        type="button"
                         onClick={() => updateQty(item.product.id, -1)}
-                        className="rounded border border-[#E9E6E0] p-1 text-[#77736D] hover:bg-[#F1EFEA]"
+                        aria-label={`Kurangi ${item.product.name}`}
+                        className="flex h-8 w-8 items-center justify-center rounded border border-[#E9E6E0] text-[#77736D] hover:bg-[#F1EFEA] sm:h-6 sm:w-6"
                       >
                         <Minus className="h-3 w-3" />
                       </button>
-                      <span className="w-6 text-center text-xs font-semibold tabular-nums">
+                      <span
+                        key={item.quantity}
+                        className="animate-ui-pop w-6 text-center text-xs font-semibold tabular-nums"
+                      >
                         {item.quantity}
                       </span>
                       <button
+                        type="button"
                         onClick={() => updateQty(item.product.id, 1)}
-                        className="rounded border border-[#E9E6E0] p-1 text-[#77736D] hover:bg-[#F1EFEA]"
+                        aria-label={`Tambah ${item.product.name}`}
+                        className="flex h-8 w-8 items-center justify-center rounded border border-[#E9E6E0] text-[#77736D] hover:bg-[#F1EFEA] sm:h-6 sm:w-6"
                       >
                         <Plus className="h-3 w-3" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => updateQty(item.product.id, -item.quantity)}
-                        className="rounded p-1 text-[#A32D2C] hover:bg-[#FDF1F1]"
+                        aria-label={`Hapus ${item.product.name}`}
+                        className="flex h-8 w-8 items-center justify-center rounded text-[#A32D2C] hover:bg-[#FDF1F1] sm:h-6 sm:w-6"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

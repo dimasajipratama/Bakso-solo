@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { supabase } from '@/lib/supabase';
+import { AlertBanner, Button, FormField, Input } from '@/components/ui';
 
 const loginSchema = z.object({
   email: z.string().email('Email tidak valid'),
@@ -37,51 +38,54 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="mb-6">
-          <h1 className="text-xl font-bold text-slate-900">Bakso Solo Pojok Umah</h1>
-          <p className="mt-1 text-sm text-slate-600">Masuk ke sistem manajemen internal</p>
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[#F7F6F2] px-4 py-8">
+      <div className="w-full max-w-sm rounded-lg border border-[#E9E6E0] bg-white p-6 shadow-[0_1px_3px_0_rgba(36,36,36,0.04)] sm:p-7">
+        <div className="mb-6 flex items-center gap-3 border-b border-[#E9E6E0] pb-4">
+          <img
+            src="/logo-bakso.jpeg"
+            alt="Bakso Solo Pojok Umah"
+            className="h-10 w-10 shrink-0 rounded-md object-cover"
+          />
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-semibold tracking-tight text-[#242424]">
+              Bakso Solo Pojok Umah
+            </h1>
+            <p className="text-xs text-[#77736D]">Restaurant Operations Platform</p>
+          </div>
         </div>
 
         {errorMsg && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <AlertBanner variant="danger" className="mb-4">
             {errorMsg}
-          </div>
+          </AlertBanner>
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Email</label>
-            <input
+          <FormField label="Email" error={errors.email?.message} required>
+            <Input
               type="email"
               {...register('email')}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
               placeholder="nama@baksopojokumah.id"
+              autoComplete="email"
             />
-            {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
-          </div>
+          </FormField>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Password</label>
-            <input
+          <FormField label="Password" error={errors.password?.message} required>
+            <Input
               type="password"
               {...register('password')}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
               placeholder="••••••••"
+              autoComplete="current-password"
             />
-            {errors.password && (
-              <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>
-            )}
-          </div>
+          </FormField>
 
-          <button
+          <Button
             type="submit"
-            disabled={isSubmitting}
-            className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            loading={isSubmitting}
+            className="w-full"
           >
             {isSubmitting ? 'Memproses...' : 'Masuk'}
-          </button>
+          </Button>
         </form>
       </div>
     </div>

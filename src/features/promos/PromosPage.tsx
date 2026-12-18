@@ -337,7 +337,7 @@ export function PromosPage() {
 
       <Card>
         {loadingPromos ? (
-          <div className="p-8 text-center text-sm text-slate-500">Memuat data promo...</div>
+          <div className="p-8 text-center text-[13px] text-[#77736D]">Memuat data promo...</div>
         ) : promos.length === 0 ? (
           <EmptyState
             icon={Tag}
@@ -346,20 +346,20 @@ export function PromosPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-[#E9E6E0] bg-[#F7F6F2]/80 text-[11px] font-semibold uppercase tracking-wider text-[#77736D]">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Nama Promo</th>
-                  <th className="px-4 py-3 font-medium">Kategori Pemicu</th>
-                  <th className="px-4 py-3 font-medium">Min. Beli</th>
-                  <th className="px-4 py-3 font-medium">Hadiah / Diskon</th>
-                  <th className="px-4 py-3 font-medium">Cakupan Pesanan</th>
-                  <th className="px-4 py-3 font-medium">Periode</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  {isOwner && <th className="px-4 py-3 font-medium text-right">Aksi</th>}
+                  <th className="px-4 py-3">Nama Promo</th>
+                  <th className="px-4 py-3">Kategori Pemicu</th>
+                  <th className="px-4 py-3">Min. Beli</th>
+                  <th className="px-4 py-3">Hadiah / Diskon</th>
+                  <th className="px-4 py-3">Cakupan Pesanan</th>
+                  <th className="px-4 py-3">Periode</th>
+                  <th className="px-4 py-3">Status</th>
+                  {isOwner && <th className="px-4 py-3 text-right">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#E9E6E0]">
                 {promos.map((promo) => {
                   const status = getPromoStatus(promo);
                   const triggerNames =
@@ -381,20 +381,20 @@ export function PromosPage() {
                       : `Gratis ${promo.free_quantity}x (${rewardCat})`;
 
                   return (
-                    <tr key={promo.id} className="hover:bg-slate-50/70">
+                    <tr key={promo.id} className="transition-colors hover:bg-[#F7F6F2]/60">
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">{promo.name}</div>
+                        <div className="font-medium text-[#242424]">{promo.name}</div>
                         {promo.description && (
-                          <div className="text-xs text-slate-500">{promo.description}</div>
+                          <div className="text-xs text-[#77736D]">{promo.description}</div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{triggerNames}</td>
-                      <td className="px-4 py-3 text-slate-700">{promo.min_quantity} item</td>
-                      <td className="px-4 py-3 text-slate-700">{rewardLabel}</td>
-                      <td className="px-4 py-3 text-slate-700">
+                      <td className="px-4 py-3 text-[#242424]">{triggerNames}</td>
+                      <td className="px-4 py-3 text-[#242424] tabular-nums">{promo.min_quantity} item</td>
+                      <td className="px-4 py-3 text-[#242424]">{rewardLabel}</td>
+                      <td className="px-4 py-3 text-[#77736D]">
                         {formatOrderTypesLabel(promo.allowed_order_types)}
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
+                      <td className="px-4 py-3 text-xs text-[#77736D] tabular-nums">
                         <div>{new Date(promo.start_date).toLocaleString('id-ID')}</div>
                         <div>s/d {new Date(promo.end_date).toLocaleString('id-ID')}</div>
                       </td>
