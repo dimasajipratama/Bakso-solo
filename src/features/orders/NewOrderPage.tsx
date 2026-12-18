@@ -170,14 +170,14 @@ export function NewOrderPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari menu..."
-                className="w-full rounded-md border border-[#E9E6E0] bg-white py-2 pl-9 pr-3 text-[13px] text-[#242424] focus:border-[#A74738] focus:outline-none"
+                className="min-h-[44px] w-full rounded-md border border-[#E9E6E0] bg-white py-2 pl-9 pr-3 text-[16px] text-[#242424] focus:border-[#A74738] focus:outline-none sm:min-h-0 sm:text-[13px]"
               />
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               <button
                 type="button"
                 onClick={() => setSelectedCategoryId('all')}
-                className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-0 ${
                   selectedCategoryId === 'all'
                     ? 'bg-[#A74738] text-white'
                     : 'border border-[#E9E6E0] bg-white text-[#77736D] hover:bg-[#F7F6F2] hover:text-[#242424]'
@@ -190,7 +190,7 @@ export function NewOrderPage() {
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-0 ${
                     selectedCategoryId === cat.id
                       ? 'bg-[#A74738] text-white'
                       : 'border border-[#E9E6E0] bg-white text-[#77736D] hover:bg-[#F7F6F2] hover:text-[#242424]'

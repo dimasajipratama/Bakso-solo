@@ -66,13 +66,13 @@ export function StatCard({
   };
 
   return (
-    <Card className="p-4">
-      <div className="flex items-start justify-between gap-3">
+    <Card className="p-3.5 sm:p-4">
+      <div className="flex items-start justify-between gap-2.5 sm:gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#96918A]">
             {label}
           </p>
-          <p className="mt-1.5 truncate text-xl font-semibold tracking-tight text-[#242424] tabular-nums sm:text-[22px]">
+          <p className="mt-1 truncate text-lg font-semibold tracking-tight text-[#242424] tabular-nums sm:mt-1.5 sm:text-[22px]">
             {value}
           </p>
           {subtext && (
@@ -139,8 +139,8 @@ export function Button({
   };
 
   const sizes: Record<string, string> = {
-    sm: 'px-2.5 py-1.5 text-xs',
-    md: 'px-3.5 py-2 text-[13px]',
+    sm: 'min-h-[38px] sm:min-h-0 px-3 py-1.5 text-xs',
+    md: 'min-h-[44px] sm:min-h-0 px-3.5 py-2 text-[14px] sm:text-[13px]',
   };
 
   return (
@@ -169,14 +169,15 @@ export function Modal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
       <div
         className="fixed inset-0 bg-[#242424]/40 transition-opacity"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full max-w-md rounded-md border border-[#E9E6E0] bg-white shadow-md">
-        <div className="flex items-start justify-between border-b border-[#E9E6E0] px-5 py-3.5">
-          <div>
+      <div className="relative z-10 flex max-h-[92dvh] w-full flex-col rounded-t-2xl border border-[#E9E6E0] bg-white shadow-lg sm:max-h-[85vh] sm:max-w-md sm:rounded-md sm:shadow-md">
+        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[#D8D3CA] sm:hidden" />
+        <div className="flex shrink-0 items-start justify-between border-b border-[#E9E6E0] px-4 py-3 sm:px-5 sm:py-3.5">
+          <div className="min-w-0 pr-2">
             <h2 className="text-[15px] font-semibold text-[#242424]">{title}</h2>
             {description && (
               <p className="mt-0.5 text-xs text-[#77736D]">{description}</p>
@@ -185,12 +186,15 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-[#96918A] hover:bg-[#F1EFEA] hover:text-[#242424]"
+            aria-label="Tutup"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[#96918A] hover:bg-[#F1EFEA] hover:text-[#242424] sm:h-7 sm:w-7"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="overflow-y-auto p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5">
+          {children}
+        </div>
       </div>
     </div>
   );

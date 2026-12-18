@@ -141,9 +141,102 @@ export function OrdersPage() {
         ))}
       </div>
 
-      {/* Orders Table */}
+      {/* Orders List (Mobile) & Table (Desktop) */}
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card List */}
+        <div className="divide-y divide-[#E9E6E0] sm:hidden">
+          {isLoading ? (
+            <div className="px-4 py-8 text-center text-[13px] text-[#96918A]">
+              Memuat pesanan...
+            </div>
+          ) : (orders ?? []).length === 0 ? (
+            <EmptyState
+              icon={ShoppingBag}
+              title="Tidak ada pesanan"
+              description="Belum ada pesanan dengan filter status yang dipilih."
+            />
+          ) : (
+            orders?.map((order) => (
+              <div key={order.id} className="space-y-3 p-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-[#242424]">
+                        {order.order_number}
+                      </span>
+                      <Badge variant={statusVariant(order.status)}>{order.status}</Badge>
+                    </div>
+                    <p className="mt-1 truncate text-[13px] text-[#77736D]">
+                      {order.customers?.name ?? 'Umum'}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-[14px] font-semibold text-[#242424] tabular-nums">
+                      {formatIDR(order.total_amount)}
+                    </p>
+                    <p className="text-[11px] text-[#77736D] tabular-nums">
+                      Bayar {formatIDR(order.paid_amount)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-[#96918A] tabular-nums">
+                    {formatDateTime(order.created_at)}
+                  </span>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setDetailOrder(order)}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Detail
+                    </Button>
+                    {order.status !== 'cancelled' &&
+                      order.paid_amount < order.total_amount &&
+                      hasPermission('payments.process') && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setSelectedOrder(order);
+                            setPayAmount(String(order.total_amount - order.paid_amount));
+                          }}
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                          Bayar
+                        </Button>
+                      )}
+                    {order.status === 'pending' && hasPermission('orders.update') && (
+                      <Button
+                        size="sm"
+                        onClick={() => completeMutation.mutate(order.id)}
+                        className="bg-[#1E6B47] hover:bg-[#18583B]"
+                      >
+                        <CheckCircle className="h-3.5 w-3.5" />
+                        Selesai
+                      </Button>
+                    )}
+                    {order.status === 'pending' && hasPermission('orders.cancel') && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => cancelMutation.mutate(order.id)}
+                        className="text-[#A32D2C] hover:bg-[#FDF1F1] hover:text-[#A32D2C]"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Batal
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-left text-[13px]">
             <thead className="border-b border-[#E9E6E0] bg-[#F7F6F2] text-[11px] font-semibold uppercase tracking-wider text-[#77736D]">
               <tr>

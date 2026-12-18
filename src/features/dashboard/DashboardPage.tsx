@@ -16,7 +16,8 @@ import {
 import { Badge, Button, Card, EmptyState, PageHeader, StatCard } from '@/components/ui';
 
 export function DashboardPage() {
-  const { businessId } = useAuth();
+  const { businessId, hasPermission } = useAuth();
+  const canViewFinance = hasPermission('finance.view');
 
   const { data: summary, isLoading, error } = useQuery({
     queryKey: ['dashboard-summary', businessId],
@@ -60,7 +61,7 @@ export function DashboardPage() {
           title="Dashboard Operasional"
           description="Ringkasan kinerja bisnis hari ini secara real-time"
         />
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
             <Card key={i} className="h-24 animate-pulse bg-[#F1EFEA]/60 p-4">
               <div className="h-3 w-24 rounded bg-[#E9E6E0]" />
@@ -103,7 +104,7 @@ export function DashboardPage() {
       />
 
       {/* Primary KPIs */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
         <StatCard
           label="Omzet Hari Ini"
           value={formatIDR(summary?.sales_today)}
@@ -118,20 +119,24 @@ export function DashboardPage() {
           icon={ShoppingBag}
           tone="blue"
         />
-        <StatCard
-          label="Pengeluaran"
-          value={formatIDR(summary?.expenses_today)}
-          subtext="Biaya operasional hari ini"
-          icon={Receipt}
-          tone="amber"
-        />
-        <StatCard
-          label="Estimasi Profit"
-          value={formatIDR(summary?.estimated_profit)}
-          subtext={`HPP: ${formatIDR(summary?.cogs_today)}`}
-          icon={TrendingUp}
-          tone="emerald"
-        />
+        {canViewFinance && (
+          <>
+            <StatCard
+              label="Pengeluaran"
+              value={formatIDR(summary?.expenses_today)}
+              subtext="Biaya operasional"
+              icon={Receipt}
+              tone="amber"
+            />
+            <StatCard
+              label="Estimasi Profit"
+              value={formatIDR(summary?.estimated_profit)}
+              subtext={`HPP: ${formatIDR(summary?.cogs_today)}`}
+              icon={TrendingUp}
+              tone="emerald"
+            />
+          </>
+        )}
       </div>
 
       {/* Operational Status Strip */}
@@ -217,7 +222,41 @@ export function DashboardPage() {
             description="Pesanan baru yang dibuat melalui kasir akan muncul di sini."
           />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            {/* Mobile Compact List */}
+            <div className="divide-y divide-[#E9E6E0] sm:hidden">
+              {recentOrders.map((order) => (
+                <div
+                  key={order.id}
+                  className="flex items-center justify-between gap-3 px-3.5 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-[#242424]">
+                        {order.order_number}
+                      </span>
+                      <Badge variant={orderStatusVariant(order.status)}>
+                        {order.status}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#77736D]">
+                      {formatDateTime(order.created_at)}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-[13px] font-semibold text-[#242424] tabular-nums">
+                      {formatIDR(order.total_amount)}
+                    </p>
+                    <p className="text-[11px] text-[#77736D] tabular-nums">
+                      Bayar {formatIDR(order.paid_amount)}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto sm:block">
             <table className="w-full text-left text-[13px]">
               <thead className="border-b border-[#E9E6E0] bg-[#F7F6F2] text-[11px] font-semibold uppercase tracking-wider text-[#77736D]">
                 <tr>
@@ -255,7 +294,8 @@ export function DashboardPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </Card>
     </div>
