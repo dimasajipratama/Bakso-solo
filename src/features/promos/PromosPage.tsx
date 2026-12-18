@@ -1,52 +1,85 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, Power, Tag } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../hooks/useAuth';
+import type { OrderType, ProductCategory } from '../../types/database';
 import { PageHeader, Card, Badge, Button, Modal, EmptyState } from '../../components/ui';
-import { getPromoStatus, type PromoRecord, type PromoStatus, type PromoType } from './promoUtils';
-
-interface ProductOption {
-  id: string;
-  name: string;
-  selling_price: number;
-  is_active: boolean;
-}
+import {
+  formatOrderTypesLabel,
+  formatPromoRulePreview,
+  getPromoStatus,
+  type DiscountScope,
+  type PromoRecord,
+  type PromoStatus,
+  type PromoType,
+  type RewardType,
+  type TriggerMatchMode,
+} from './promoUtils';
 
 interface PromoFormState {
   name: string;
   description: string;
   promo_type: PromoType;
-  applies_to_all_products: boolean;
-  qualifying_product_id: string;
+  trigger_category_ids: string[];
+  trigger_match_mode: TriggerMatchMode;
   min_quantity: number;
-  free_product_id: string;
+  reward_type: RewardType;
+  reward_category_id: string;
   free_quantity: number;
+  discount_percentage: string;
+  discount_amount: string;
+  discount_scope: DiscountScope;
+  discount_max_items: string;
+  allowed_order_types: OrderType[];
+  max_uses_per_order: number;
+  priority: number;
+  min_order_amount: string;
+  max_discount_amount: string;
   start_date: string;
   end_date: string;
   usage_limit: string;
   is_active: boolean;
 }
 
-function toDateInputValue(isoString: string): string {
+const ALL_ORDER_TYPES: { value: OrderType; label: string }[] = [
+  { value: 'dine_in', label: 'Dine-in' },
+  { value: 'pickup', label: 'Pickup' },
+  { value: 'delivery', label: 'Delivery' },
+];
+
+function toDateTimeLocalValue(isoString: string): string {
   if (!isoString) return '';
-  return isoString.slice(0, 10);
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function getDefaultFormState(): PromoFormState {
-  const today = new Date().toISOString().slice(0, 10);
-  const nextMonth = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const now = new Date();
+  const nextMonth = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   return {
     name: '',
     description: '',
     promo_type: 'buy_x_get_y',
-    applies_to_all_products: false,
-    qualifying_product_id: '',
-    min_quantity: 3,
-    free_product_id: '',
+    trigger_category_ids: [],
+    trigger_match_mode: 'combined',
+    min_quantity: 2,
+    reward_type: 'free_product',
+    reward_category_id: '',
     free_quantity: 1,
-    start_date: today,
-    end_date: nextMonth,
+    discount_percentage: '50',
+    discount_amount: '10000',
+    discount_scope: 'all_items',
+    discount_max_items: '1',
+    allowed_order_types: ['dine_in', 'pickup', 'delivery'],
+    max_uses_per_order: 1,
+    priority: 0,
+    min_order_amount: '',
+    max_discount_amount: '',
+    start_date: toDateTimeLocalValue(now.toISOString()),
+    end_date: toDateTimeLocalValue(nextMonth.toISOString()),
     usage_limit: '',
     is_active: true,
   };
@@ -77,130 +110,37 @@ export function PromosPage() {
         .from('promos')
         .select('*')
         .eq('business_id', businessId!)
+        .order('priority', { ascending: false })
         .order('created_at', { ascending: false });
       if (error) throw error;
       return (data ?? []) as PromoRecord[];
     },
   });
 
-  const { data: products = [] } = useQuery({
-    queryKey: ['products-for-promo', businessId],
+  const { data: categories = [] } = useQuery({
+    queryKey: ['active-product-categories', businessId],
     enabled: !!businessId,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('products')
-        .select('id, name, selling_price, is_active')
+        .from('product_categories')
+        .select('id, name')
         .eq('business_id', businessId!)
         .eq('is_active', true)
+        .order('sort_order')
         .order('name');
       if (error) throw error;
-      return (data ?? []) as ProductOption[];
+      return (data ?? []) as Pick<ProductCategory, 'id' | 'name'>[];
     },
   });
 
-  const productMap = products.reduce<Record<string, ProductOption>>((acc, p) => {
-    acc[p.id] = p;
-    return acc;
-  }, {});
-
-  const saveMutation = useMutation({
-    mutationFn: async (payload: PromoFormState) => {
-      if (!businessId) throw new Error('Business ID tidak ditemukan.');
-      if (!isOwner) throw new Error('Hanya Owner yang dapat mengelola promo.');
-      if (!payload.name.trim()) throw new Error('Nama promo wajib diisi.');
-      if (!payload.applies_to_all_products && !payload.qualifying_product_id) {
-        throw new Error('Pilih produk yang memenuhi syarat atau centang seluruh produk.');
-      }
-      if (!payload.free_product_id) throw new Error('Pilih produk gratis.');
-      if (payload.min_quantity < 1) throw new Error('Jumlah minimum pembelian minimal 1.');
-      if (payload.free_quantity < 1) throw new Error('Jumlah produk gratis minimal 1.');
-      if (!payload.start_date || !payload.end_date) {
-        throw new Error('Tanggal mulai dan berakhir wajib diisi.');
-      }
-      if (payload.end_date < payload.start_date) {
-        throw new Error('Tanggal berakhir tidak boleh sebelum tanggal mulai.');
-      }
-
-      const usageLimitNum = payload.usage_limit.trim() ? Number(payload.usage_limit) : null;
-      if (usageLimitNum !== null && (!Number.isInteger(usageLimitNum) || usageLimitNum < 1)) {
-        throw new Error('Batas penggunaan harus berupa angka bulat positif.');
-      }
-
-      const record = {
-        business_id: businessId,
-        name: payload.name.trim(),
-        description: payload.description.trim() || null,
-        promo_type: payload.promo_type,
-        applies_to_all_products: payload.applies_to_all_products,
-        qualifying_product_id: payload.applies_to_all_products ? null : payload.qualifying_product_id,
-        min_quantity: Number(payload.min_quantity),
-        free_product_id: payload.free_product_id,
-        free_quantity: Number(payload.free_quantity),
-        start_date: `${payload.start_date}T00:00:00.000Z`,
-        end_date: `${payload.end_date}T23:59:59.999Z`,
-        usage_limit: usageLimitNum,
-        is_active: payload.is_active,
-        updated_by: user?.id ?? null,
-      };
-
-      if (editingPromo) {
-        const { error } = await supabase
-          .from('promos')
-          .update(record)
-          .eq('id', editingPromo.id)
-          .eq('business_id', businessId);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from('promos').insert({
-          ...record,
-          created_by: user?.id ?? null,
-        });
-        if (error) throw error;
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['promos', businessId] });
-      queryClient.invalidateQueries({ queryKey: ['active-promos', businessId] });
-      setIsModalOpen(false);
-      setEditingPromo(null);
-      setFormError(null);
-    },
-    onError: (err: Error) => {
-      setFormError(err.message);
-    },
-  });
-
-  const toggleMutation = useMutation({
-    mutationFn: async (promo: PromoRecord) => {
-      if (!isOwner) throw new Error('Hanya Owner yang dapat mengubah status promo.');
-      const { error } = await supabase
-        .from('promos')
-        .update({ is_active: !promo.is_active, updated_by: user?.id ?? null })
-        .eq('id', promo.id)
-        .eq('business_id', businessId!);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['promos', businessId] });
-      queryClient.invalidateQueries({ queryKey: ['active-promos', businessId] });
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: async (promo: PromoRecord) => {
-      if (!isOwner) throw new Error('Hanya Owner yang dapat menghapus promo.');
-      const { error } = await supabase
-        .from('promos')
-        .delete()
-        .eq('id', promo.id)
-        .eq('business_id', businessId!);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['promos', businessId] });
-      queryClient.invalidateQueries({ queryKey: ['active-promos', businessId] });
-    },
-  });
+  const categoriesById = useMemo(
+    () =>
+      categories.reduce<Record<string, string>>((acc, c) => {
+        acc[c.id] = c.name;
+        return acc;
+      }, {}),
+    [categories]
+  );
 
   const openCreateModal = () => {
     setEditingPromo(null);
@@ -215,144 +155,282 @@ export function PromosPage() {
       name: promo.name,
       description: promo.description ?? '',
       promo_type: promo.promo_type,
-      applies_to_all_products: promo.applies_to_all_products,
-      qualifying_product_id: promo.qualifying_product_id ?? '',
+      trigger_category_ids: promo.trigger_category_ids ?? [],
+      trigger_match_mode: promo.trigger_match_mode ?? 'combined',
       min_quantity: promo.min_quantity,
-      free_product_id: promo.free_product_id,
-      free_quantity: promo.free_quantity,
-      start_date: toDateInputValue(promo.start_date),
-      end_date: toDateInputValue(promo.end_date),
-      usage_limit: promo.usage_limit !== null ? String(promo.usage_limit) : '',
+      reward_type: promo.reward_type ?? 'free_product',
+      reward_category_id: promo.reward_category_id ?? '',
+      free_quantity: promo.free_quantity ?? 1,
+      discount_percentage: promo.discount_percentage ? String(promo.discount_percentage) : '50',
+      discount_amount: promo.discount_amount ? String(promo.discount_amount) : '10000',
+      discount_scope: promo.discount_scope ?? 'all_items',
+      discount_max_items: promo.discount_max_items ? String(promo.discount_max_items) : '1',
+      allowed_order_types: promo.allowed_order_types?.length
+        ? promo.allowed_order_types
+        : ['dine_in', 'pickup', 'delivery'],
+      max_uses_per_order: promo.max_uses_per_order ?? 1,
+      priority: promo.priority ?? 0,
+      min_order_amount: promo.min_order_amount ? String(promo.min_order_amount) : '',
+      max_discount_amount: promo.max_discount_amount ? String(promo.max_discount_amount) : '',
+      start_date: toDateTimeLocalValue(promo.start_date),
+      end_date: toDateTimeLocalValue(promo.end_date),
+      usage_limit: promo.usage_limit ? String(promo.usage_limit) : '',
       is_active: promo.is_active,
     });
     setFormError(null);
     setIsModalOpen(true);
   };
 
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      if (!businessId || !user) throw new Error('Sesi tidak valid.');
+      if (!form.name.trim()) throw new Error('Nama promo wajib diisi.');
+      if (form.trigger_category_ids.length === 0) {
+        throw new Error('Pilih minimal satu kategori pemicu.');
+      }
+      if (!form.reward_category_id) {
+        throw new Error('Pilih kategori hadiah/sasaran diskon.');
+      }
+      if (form.allowed_order_types.length === 0) {
+        throw new Error('Pilih minimal satu jenis pesanan.');
+      }
+      if (!form.start_date || !form.end_date) {
+        throw new Error('Tanggal dan jam mulai/berakhir wajib diisi.');
+      }
+      const startIso = new Date(form.start_date).toISOString();
+      const endIso = new Date(form.end_date).toISOString();
+      if (new Date(endIso) < new Date(startIso)) {
+        throw new Error('Waktu berakhir tidak boleh lebih awal dari waktu mulai.');
+      }
+
+      const payload = {
+        business_id: businessId,
+        name: form.name.trim(),
+        description: form.description.trim() || null,
+        promo_type: form.promo_type,
+        applies_to_all_products: true,
+        qualifying_product_id: null,
+        trigger_category_ids: form.trigger_category_ids,
+        trigger_match_mode: form.trigger_match_mode,
+        min_quantity: Math.max(1, Number(form.min_quantity) || 1),
+        reward_type: form.reward_type,
+        reward_category_id: form.reward_category_id,
+        free_product_id: null,
+        free_quantity: form.reward_type === 'free_product' ? Math.max(1, Number(form.free_quantity) || 1) : 1,
+        discount_percentage:
+          form.reward_type === 'percentage_discount' ? Number(form.discount_percentage) || 0 : null,
+        discount_amount:
+          form.reward_type === 'fixed_discount' ? Number(form.discount_amount) || 0 : null,
+        discount_scope: form.discount_scope,
+        discount_max_items:
+          form.discount_scope === 'limited_items' ? Math.max(1, Number(form.discount_max_items) || 1) : null,
+        allowed_order_types: form.allowed_order_types,
+        max_uses_per_order: Math.max(1, Number(form.max_uses_per_order) || 1),
+        priority: Number(form.priority) || 0,
+        min_order_amount: form.min_order_amount ? Number(form.min_order_amount) : null,
+        max_discount_amount: form.max_discount_amount ? Number(form.max_discount_amount) : null,
+        start_date: startIso,
+        end_date: endIso,
+        usage_limit: form.usage_limit ? Number(form.usage_limit) : null,
+        is_active: form.is_active,
+        updated_by: user.id,
+      };
+
+      if (editingPromo) {
+        const { error } = await supabase
+          .from('promos')
+          .update(payload)
+          .eq('id', editingPromo.id)
+          .eq('business_id', businessId);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from('promos')
+          .insert({ ...payload, created_by: user.id });
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['promos', businessId] });
+      queryClient.invalidateQueries({ queryKey: ['active-promos', businessId] });
+      setIsModalOpen(false);
+    },
+    onError: (err) => setFormError((err as Error).message),
+  });
+
+  const toggleActiveMutation = useMutation({
+    mutationFn: async (promo: PromoRecord) => {
+      const { error } = await supabase
+        .from('promos')
+        .update({ is_active: !promo.is_active, updated_by: user?.id ?? null })
+        .eq('id', promo.id)
+        .eq('business_id', businessId!);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['promos', businessId] });
+      queryClient.invalidateQueries({ queryKey: ['active-promos', businessId] });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (promoId: string) => {
+      const { error } = await supabase
+        .from('promos')
+        .delete()
+        .eq('id', promoId)
+        .eq('business_id', businessId!);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['promos', businessId] });
+      queryClient.invalidateQueries({ queryKey: ['active-promos', businessId] });
+    },
+  });
+
+  const toggleTriggerCategory = (catId: string) => {
+    setForm((prev) => ({
+      ...prev,
+      trigger_category_ids: prev.trigger_category_ids.includes(catId)
+        ? prev.trigger_category_ids.filter((id) => id !== catId)
+        : [...prev.trigger_category_ids, catId],
+    }));
+  };
+
+  const toggleOrderType = (ot: OrderType) => {
+    setForm((prev) => ({
+      ...prev,
+      allowed_order_types: prev.allowed_order_types.includes(ot)
+        ? prev.allowed_order_types.filter((t) => t !== ot)
+        : [...prev.allowed_order_types, ot],
+    }));
+  };
+
+  const previewText = formatPromoRulePreview(
+    {
+      trigger_category_ids: form.trigger_category_ids,
+      min_quantity: form.min_quantity,
+      reward_type: form.reward_type,
+      reward_category_id: form.reward_category_id || null,
+      free_quantity: form.free_quantity,
+      discount_percentage: Number(form.discount_percentage) || 0,
+      discount_amount: Number(form.discount_amount) || 0,
+      allowed_order_types: form.allowed_order_types,
+    },
+    categoriesById
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Manajemen Promo"
-        description="Kelola promo penjualan otomatis untuk kasir dan pesanan"
+        description="Kelola promo berbasis kategori produk, jenis hadiah, dan cakupan pesanan"
         actions={
           isOwner ? (
             <Button onClick={openCreateModal}>
               <Plus className="w-4 h-4 mr-2" />
-              Tambah Promo
+              Buat Promo
             </Button>
-          ) : null
+          ) : undefined
         }
       />
 
-      {!isOwner && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          Anda memiliki akses lihat saja. Hanya <strong>Owner</strong> yang dapat membuat, mengubah, atau menghapus konfigurasi promo.
-        </div>
-      )}
-
       <Card>
         {loadingPromos ? (
-          <div className="p-8 text-center text-sm text-stone-500">Memuat daftar promo...</div>
+          <div className="p-8 text-center text-sm text-slate-500">Memuat data promo...</div>
         ) : promos.length === 0 ? (
           <EmptyState
             icon={Tag}
             title="Belum ada promo"
-            description={
-              isOwner
-                ? 'Buat promo pertama seperti Beli 3 Bakso Gratis 1 untuk menarik pelanggan.'
-                : 'Belum ada promo yang dikonfigurasi oleh Owner.'
-            }
-            action={
-              isOwner ? (
-                <Button onClick={openCreateModal}>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Tambah Promo
-                </Button>
-              ) : undefined
-            }
+            description="Buat promo pertama untuk menarik lebih banyak pesanan."
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-stone-200 text-xs uppercase text-stone-500">
-                  <th className="py-3 px-4">Nama Promo</th>
-                  <th className="py-3 px-4">Jenis Promo</th>
-                  <th className="py-3 px-4">Produk Berlaku</th>
-                  <th className="py-3 px-4">Periode</th>
-                  <th className="py-3 px-4">Penggunaan</th>
-                  <th className="py-3 px-4">Status</th>
-                  {isOwner && <th className="py-3 px-4 text-right">Aksi</th>}
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Nama Promo</th>
+                  <th className="px-4 py-3 font-medium">Kategori Pemicu</th>
+                  <th className="px-4 py-3 font-medium">Min. Beli</th>
+                  <th className="px-4 py-3 font-medium">Hadiah / Diskon</th>
+                  <th className="px-4 py-3 font-medium">Cakupan Pesanan</th>
+                  <th className="px-4 py-3 font-medium">Periode</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  {isOwner && <th className="px-4 py-3 font-medium text-right">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100">
+              <tbody className="divide-y divide-slate-100">
                 {promos.map((promo) => {
                   const status = getPromoStatus(promo);
-                  const qualifyingName = promo.applies_to_all_products
-                    ? 'Seluruh Produk'
-                    : productMap[promo.qualifying_product_id ?? '']?.name ?? 'Produk Tertentu';
-                  const freeName = productMap[promo.free_product_id]?.name ?? 'Produk Gratis';
+                  const triggerNames =
+                    promo.trigger_category_ids?.length > 0
+                      ? promo.trigger_category_ids.map((id) => categoriesById[id] ?? 'Kategori').join(', ')
+                      : promo.applies_to_all_products
+                      ? 'Semua Produk'
+                      : 'Produk Tertentu';
+
+                  const rewardCat = promo.reward_category_id
+                    ? categoriesById[promo.reward_category_id] ?? 'Kategori'
+                    : '-';
+
+                  const rewardLabel =
+                    promo.reward_type === 'percentage_discount'
+                      ? `Diskon ${promo.discount_percentage ?? 0}% (${rewardCat})`
+                      : promo.reward_type === 'fixed_discount'
+                      ? `Potongan Rp${(promo.discount_amount ?? 0).toLocaleString('id-ID')} (${rewardCat})`
+                      : `Gratis ${promo.free_quantity}x (${rewardCat})`;
 
                   return (
-                    <tr key={promo.id} className="hover:bg-stone-50/60">
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-stone-900">{promo.name}</div>
+                    <tr key={promo.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-slate-900">{promo.name}</div>
                         {promo.description && (
-                          <div className="text-xs text-stone-500">{promo.description}</div>
+                          <div className="text-xs text-slate-500">{promo.description}</div>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-stone-700">
-                        {promo.promo_type === 'buy_x_get_y'
-                          ? `Buy ${promo.min_quantity} Get ${promo.free_quantity}`
-                          : `Min. Beli ${promo.min_quantity}, Gratis ${promo.free_quantity}`}
+                      <td className="px-4 py-3 text-slate-700">{triggerNames}</td>
+                      <td className="px-4 py-3 text-slate-700">{promo.min_quantity} item</td>
+                      <td className="px-4 py-3 text-slate-700">{rewardLabel}</td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {formatOrderTypesLabel(promo.allowed_order_types)}
                       </td>
-                      <td className="py-3 px-4 text-stone-700">
-                        <div>Syarat: {qualifyingName}</div>
-                        <div className="text-xs text-emerald-700">Gratis: {freeName}</div>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        <div>{new Date(promo.start_date).toLocaleString('id-ID')}</div>
+                        <div>s/d {new Date(promo.end_date).toLocaleString('id-ID')}</div>
                       </td>
-                      <td className="py-3 px-4 text-stone-600 text-xs">
-                        <div>{toDateInputValue(promo.start_date)}</div>
-                        <div>s/d {toDateInputValue(promo.end_date)}</div>
-                      </td>
-                      <td className="py-3 px-4 text-stone-700">
-                        {promo.usage_count}
-                        {promo.usage_limit !== null ? ` / ${promo.usage_limit}` : ' / ∞'}
-                      </td>
-                      <td className="py-3 px-4">
+                      <td className="px-4 py-3">
                         <Badge variant={STATUS_BADGE_VARIANT[status]}>{status}</Badge>
                       </td>
                       {isOwner && (
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(promo)}
-                              className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100"
-                              title="Edit promo"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toggleMutation.mutate(promo)}
-                              className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100"
-                              title={promo.is_active ? 'Nonaktifkan promo' : 'Aktifkan promo'}
-                            >
-                              <Power className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (window.confirm(`Hapus promo "${promo.name}"?`)) {
-                                  deleteMutation.mutate(promo);
-                                }
-                              }}
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
-                              title="Hapus promo"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                        <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => toggleActiveMutation.mutate(promo)}
+                            title={promo.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                          >
+                            <Power className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openEditModal(promo)}
+                            title="Ubah"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              if (confirm(`Hapus promo "${promo.name}"?`)) {
+                                deleteMutation.mutate(promo.id);
+                              }
+                            }}
+                            title="Hapus"
+                          >
+                            <Trash2 className="w-4 h-4 text-red-500" />
+                          </Button>
                         </td>
                       )}
                     </tr>
@@ -367,196 +445,301 @@ export function PromosPage() {
       <Modal
         open={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingPromo ? 'Edit Promo' : 'Tambah Promo'}
+        title={editingPromo ? 'Ubah Promo' : 'Buat Promo Baru'}
       >
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveMutation.mutate(form);
-          }}
-        >
+        <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
           {formError && (
-            <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
               {formError}
             </div>
           )}
 
-          <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">Nama Promo *</label>
-            <input
-              type="text"
-              required
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Contoh: Beli 3 Gratis 1"
-              className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">Deskripsi (Opsional)</label>
-            <textarea
-              rows={2}
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Catatan singkat promo"
-              className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">Jenis Promo *</label>
-            <select
-              value={form.promo_type}
-              onChange={(e) => setForm({ ...form, promo_type: e.target.value as PromoType })}
-              className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            >
-              <option value="buy_x_get_y">Buy X Get Y (Beli X Gratis Y)</option>
-              <option value="min_purchase_free_product">Minimal Pembelian, Gratis Produk Tertentu</option>
-            </select>
-          </div>
-
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm font-medium text-stone-700">
+          {/* Informasi Promo */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-800">Informasi Promo</h3>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Nama Promo</label>
               <input
-                type="checkbox"
-                checked={form.applies_to_all_products}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    applies_to_all_products: e.target.checked,
-                    qualifying_product_id: e.target.checked ? '' : form.qualifying_product_id,
-                  })
-                }
+                type="text"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="Contoh: Beli 2 Bakso Gratis 1 Minuman"
               />
-              Berlaku untuk seluruh produk
-            </label>
-
-            {!form.applies_to_all_products && (
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Deskripsi (Opsional)
+              </label>
+              <input
+                type="text"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-sm font-medium text-stone-700 mb-1">
-                  Produk yang Memenuhi Syarat *
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Mulai Berlaku
+                </label>
+                <input
+                  type="datetime-local"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.start_date}
+                  onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Berakhir</label>
+                <input
+                  type="datetime-local"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.end_date}
+                  onChange={(e) => setForm({ ...form, end_date: e.target.value })}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Kategori Pemicu */}
+          <div className="space-y-3 pt-2 border-t border-slate-200">
+            <h3 className="text-sm font-semibold text-slate-800">Kategori Pemicu</h3>
+            <div className="flex flex-wrap gap-2">
+              {categories.map((cat) => (
+                <label
+                  key={cat.id}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 text-sm cursor-pointer hover:bg-slate-50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={form.trigger_category_ids.includes(cat.id)}
+                    onChange={() => toggleTriggerCategory(cat.id)}
+                  />
+                  <span>{cat.name}</span>
+                </label>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Minimal Pembelian (Item)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.min_quantity}
+                  onChange={(e) => setForm({ ...form, min_quantity: Number(e.target.value) })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Hitungan Kategori
                 </label>
                 <select
-                  required
-                  value={form.qualifying_product_id}
-                  onChange={(e) => setForm({ ...form, qualifying_product_id: e.target.value })}
-                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.trigger_match_mode}
+                  onChange={(e) =>
+                    setForm({ ...form, trigger_match_mode: e.target.value as TriggerMatchMode })
+                  }
                 >
-                  <option value="">-- Pilih Produk --</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
+                  <option value="combined">Gabungan kategori terpilih</option>
+                  <option value="any_single">Salah satu kategori</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Jenis & Kategori Hadiah */}
+          <div className="space-y-3 pt-2 border-t border-slate-200">
+            <h3 className="text-sm font-semibold text-slate-800">Hadiah / Diskon</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Jenis Hadiah
+                </label>
+                <select
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.reward_type}
+                  onChange={(e) => setForm({ ...form, reward_type: e.target.value as RewardType })}
+                >
+                  <option value="free_product">Produk Gratis</option>
+                  <option value="percentage_discount">Diskon Persentase (%)</option>
+                  <option value="fixed_discount">Potongan Nominal (Rp)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Kategori Hadiah
+                </label>
+                <select
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.reward_category_id}
+                  onChange={(e) => setForm({ ...form, reward_category_id: e.target.value })}
+                >
+                  <option value="">-- Pilih Kategori --</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
                     </option>
                   ))}
                 </select>
               </div>
+            </div>
+
+            {form.reward_type === 'free_product' ? (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Jumlah Produk Gratis
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.free_quantity}
+                  onChange={(e) => setForm({ ...form, free_quantity: Number(e.target.value) })}
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {form.reward_type === 'percentage_discount' ? 'Diskon (%)' : 'Potongan (Rp)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={form.reward_type === 'percentage_discount' ? 100 : undefined}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    value={
+                      form.reward_type === 'percentage_discount'
+                        ? form.discount_percentage
+                        : form.discount_amount
+                    }
+                    onChange={(e) =>
+                      setForm(
+                        form.reward_type === 'percentage_discount'
+                          ? { ...form, discount_percentage: e.target.value }
+                          : { ...form, discount_amount: e.target.value }
+                      )
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Cakupan Diskon
+                  </label>
+                  <select
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    value={form.discount_scope}
+                    onChange={(e) =>
+                      setForm({ ...form, discount_scope: e.target.value as DiscountScope })
+                    }
+                  >
+                    <option value="all_items">Semua item di kategori hadiah</option>
+                    <option value="limited_items">Batasi jumlah item</option>
+                  </select>
+                </div>
+              </div>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-stone-700 mb-1">
-                Jumlah Minimum Pembelian (X) *
-              </label>
-              <input
-                type="number"
-                min={1}
-                required
-                value={form.min_quantity}
-                onChange={(e) => setForm({ ...form, min_quantity: Number(e.target.value) })}
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-stone-700 mb-1">
-                Jumlah Produk Gratis (Y) *
-              </label>
-              <input
-                type="number"
-                min={1}
-                required
-                value={form.free_quantity}
-                onChange={(e) => setForm({ ...form, free_quantity: Number(e.target.value) })}
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">Produk Gratis (Y) *</label>
-            <select
-              required
-              value={form.free_product_id}
-              onChange={(e) => setForm({ ...form, free_product_id: e.target.value })}
-              className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            >
-              <option value="">-- Pilih Produk Gratis --</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
+          {/* Cakupan Pesanan */}
+          <div className="space-y-2 pt-2 border-t border-slate-200">
+            <h3 className="text-sm font-semibold text-slate-800">Cakupan Jenis Pesanan</h3>
+            <div className="flex flex-wrap gap-2">
+              {ALL_ORDER_TYPES.map((ot) => (
+                <label
+                  key={ot.value}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 text-sm cursor-pointer hover:bg-slate-50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={form.allowed_order_types.includes(ot.value)}
+                    onChange={() => toggleOrderType(ot.value)}
+                  />
+                  <span>{ot.label}</span>
+                </label>
               ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-stone-700 mb-1">Tanggal Mulai *</label>
-              <input
-                type="date"
-                required
-                value={form.start_date}
-                onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-stone-700 mb-1">Tanggal Berakhir *</label>
-              <input
-                type="date"
-                required
-                value={form.end_date}
-                onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-              />
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-stone-700 mb-1">
-              Batas Penggunaan Promo (Opsional)
-            </label>
-            <input
-              type="number"
-              min={1}
-              value={form.usage_limit}
-              onChange={(e) => setForm({ ...form, usage_limit: e.target.value })}
-              placeholder="Kosongkan jika tidak terbatas"
-              className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            />
+          {/* Pengaturan Tambahan */}
+          <div className="space-y-3 pt-2 border-t border-slate-200">
+            <h3 className="text-sm font-semibold text-slate-800">Pengaturan Tambahan</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Maks. Pemakaian / Transaksi
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.max_uses_per_order}
+                  onChange={(e) =>
+                    setForm({ ...form, max_uses_per_order: Number(e.target.value) })
+                  }
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Prioritas (Lebih besar = lebih dulu)
+                </label>
+                <input
+                  type="number"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.priority}
+                  onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Min. Nilai Transaksi (Opsional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.min_order_amount}
+                  onChange={(e) => setForm({ ...form, min_order_amount: e.target.value })}
+                  placeholder="Contoh: 50000"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Maks. Potongan Harga (Opsional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={form.max_discount_amount}
+                  onChange={(e) => setForm({ ...form, max_discount_amount: e.target.value })}
+                  placeholder="Contoh: 20000"
+                />
+              </div>
+            </div>
           </div>
 
-          <label className="flex items-center gap-2 text-sm font-medium text-stone-700">
-            <input
-              type="checkbox"
-              checked={form.is_active}
-              onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
-            />
-            Status Aktif
-          </label>
+          {/* Preview Aturan Promo */}
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900">
+            <div className="font-semibold text-xs uppercase tracking-wide text-amber-700 mb-1">
+              Preview Aturan Promo
+            </div>
+            <div>{previewText}</div>
+          </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setIsModalOpen(false)}>
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+            <Button variant="ghost" onClick={() => setIsModalOpen(false)}>
               Batal
             </Button>
-            <Button type="submit" disabled={saveMutation.isPending}>
+            <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
               {saveMutation.isPending ? 'Menyimpan...' : 'Simpan Promo'}
             </Button>
           </div>
-        </form>
+        </div>
       </Modal>
     </div>
   );

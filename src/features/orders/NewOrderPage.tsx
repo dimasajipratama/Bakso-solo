@@ -24,6 +24,7 @@ export function NewOrderPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedFreeProducts, setSelectedFreeProducts] = useState<Record<string, string>>({});
 
   const { data: products, isLoading } = useQuery({
     queryKey: ['active-products', businessId],
@@ -89,7 +90,8 @@ export function NewOrderPage() {
   const appliedPromos = evaluatePromosForCart(
     activePromos,
     cart.map((c) => ({ product_id: c.product.id, quantity: c.quantity })),
-    productsById
+    productsById,
+    { orderType, selectedFreeProducts }
   );
 
   const addToCart = (product: Product) => {
@@ -113,6 +115,10 @@ export function NewOrderPage() {
   };
 
   const total = cart.reduce((sum, item) => sum + item.product.selling_price * item.quantity, 0);
+  const discountTotal = appliedPromos
+    .filter((ap) => ap.reward_type !== 'free_product')
+    .reduce((sum, ap) => sum + ap.discount_value, 0);
+  const finalTotal = Math.max(0, total - discountTotal);
 
   const createOrderMutation = useMutation({
     mutationFn: async () => {
@@ -127,6 +133,9 @@ export function NewOrderPage() {
         p_idempotency_key: generateIdempotencyKey('ORD'),
         p_order_type: orderType,
         p_address: address.trim() || null,
+        p_selected_free_items: appliedPromos
+          .filter((ap) => ap.reward_type === 'free_product' && ap.free_product_id)
+          .map((ap) => ({ promo_id: ap.promo_id, product_id: ap.free_product_id })),
       });
       if (error) throw error;
       return data;
@@ -278,20 +287,53 @@ export function NewOrderPage() {
             </div>
 
             {appliedPromos.length > 0 && (
-              <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 space-y-1.5">
+              <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
                   <Tag className="h-3.5 w-3.5" />
                   Promo Diterapkan Otomatis
                 </div>
                 {appliedPromos.map((ap) => (
-                  <div
-                    key={ap.promo_id}
-                    className="flex items-center justify-between text-xs text-emerald-900"
-                  >
-                    <span>
-                      {ap.promo_name}: <strong>+{ap.free_quantity}x {ap.free_product_name}</strong>
-                    </span>
-                    <span className="font-semibold">Rp 0</span>
+                  <div key={ap.promo_id} className="space-y-1 text-xs text-emerald-900">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-semibold">{ap.promo_name}</span>
+                        <span className="ml-1.5 text-[11px] text-emerald-700">
+                          ({ap.qualifying_summary})
+                        </span>
+                      </div>
+                      <span className="font-semibold tabular-nums">
+                        {ap.reward_type === 'free_product'
+                          ? `Rp 0 (Hemat ${formatIDR(ap.discount_value)})`
+                          : `-${formatIDR(ap.discount_value)}`}
+                      </span>
+                    </div>
+                    {ap.reward_type === 'free_product' && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-emerald-800">
+                          Hadiah (+{ap.free_quantity}x):
+                        </span>
+                        {ap.eligible_free_products.length > 1 ? (
+                          <select
+                            value={ap.free_product_id ?? ''}
+                            onChange={(e) =>
+                              setSelectedFreeProducts((prev) => ({
+                                ...prev,
+                                [ap.promo_id]: e.target.value,
+                              }))
+                            }
+                            className="rounded border border-emerald-300 bg-white px-2 py-0.5 text-[11px] text-emerald-900"
+                          >
+                            {ap.eligible_free_products.map((fp) => (
+                              <option key={fp.id} value={fp.id}>
+                                {fp.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <strong>{ap.free_product_name}</strong>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -346,9 +388,21 @@ export function NewOrderPage() {
               rows={2}
               className="w-full rounded-md border border-[#D8D3CA] bg-white px-3 py-2 text-[13px] text-[#242424] placeholder:text-[#96918A] focus:border-[#A74738] focus:outline-none"
             />
+            {discountTotal > 0 && (
+              <div className="space-y-1 text-xs text-[#6B6760]">
+                <div className="flex items-center justify-between">
+                  <span>Subtotal</span>
+                  <span className="tabular-nums">{formatIDR(total)}</span>
+                </div>
+                <div className="flex items-center justify-between text-emerald-700">
+                  <span>Diskon Promo</span>
+                  <span className="tabular-nums">-{formatIDR(discountTotal)}</span>
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between text-[15px] font-semibold text-[#242424]">
               <span>Total</span>
-              <span className="tabular-nums">{formatIDR(total)}</span>
+              <span className="tabular-nums">{formatIDR(finalTotal)}</span>
             </div>
             <Button
               onClick={() => createOrderMutation.mutate()}
