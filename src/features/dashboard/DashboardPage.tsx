@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
+import { useNotifications } from '@/hooks/useNotifications';
 import { formatIDR, formatDateTime } from '@/lib/format';
 import {
   AlertTriangle,
@@ -17,6 +18,7 @@ import { Badge, Button, Card, EmptyState, PageHeader, StatCard } from '@/compone
 
 export function DashboardPage() {
   const { businessId, hasPermission } = useAuth();
+  const { connectionStatus } = useNotifications();
   const canViewFinance = hasPermission('finance.view');
 
   const { data: summary, isLoading, error } = useQuery({
@@ -51,6 +53,38 @@ export function DashboardPage() {
         .limit(8);
       if (err) throw err;
       return data;
+    },
+  });
+
+  const { data: todayOrderCounts } = useQuery({
+    queryKey: ['dashboard-order-counts', businessId],
+    enabled: !!businessId,
+    queryFn: async () => {
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      const { data, error: err } = await supabase
+        .from('orders')
+        .select('status')
+        .eq('business_id', businessId!)
+        .gte('created_at', startOfDay.toISOString());
+      if (err) throw err;
+
+      const rows = data ?? [];
+      let newCount = 0;
+      let processingCount = 0;
+      let completedCount = 0;
+      for (const row of rows) {
+        const s = String(row.status);
+        if (s === 'pending' || s === 'open') newCount += 1;
+        else if (s === 'processing' || s === 'preparing' || s === 'in_progress' || s === 'cooking') processingCount += 1;
+        else if (s === 'completed' || s === 'paid') completedCount += 1;
+      }
+      return {
+        totalToday: rows.length,
+        newCount,
+        processingCount,
+        completedCount,
+      };
     },
   });
 
@@ -94,14 +128,76 @@ export function DashboardPage() {
         title="Dashboard Operasional"
         description="Ringkasan omzet, pesanan, pengeluaran, dan status operasional hari ini"
         actions={
-          <Link to="/orders/new">
-            <Button>
-              <Plus className="h-4 w-4" />
-              Pesanan Baru
-            </Button>
-          </Link>
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                connectionStatus === 'live'
+                  ? 'border-[#B8DEC9] bg-[#EEF7F2] text-[#1E6B47]'
+                  : connectionStatus === 'reconnecting'
+                    ? 'border-[#EBD6B0] bg-[#FDF6E9] text-[#965D14]'
+                    : 'border-[#F3D0D0] bg-[#FDF1F1] text-[#A32D2C]'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  connectionStatus === 'live'
+                    ? 'animate-pulse bg-[#1E6B47]'
+                    : connectionStatus === 'reconnecting'
+                      ? 'animate-pulse bg-[#D97706]'
+                      : 'bg-[#A32D2C]'
+                }`}
+              />
+              {connectionStatus === 'live'
+                ? 'LIVE'
+                : connectionStatus === 'reconnecting'
+                  ? 'Reconnecting'
+                  : 'Offline'}
+            </span>
+            <Link to="/orders/new">
+              <Button>
+                <Plus className="h-4 w-4" />
+                Pesanan Baru
+              </Button>
+            </Link>
+          </div>
         }
       />
+
+      {/* Live Order Operations Strip */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3.5">
+        <Card className="px-3.5 py-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#96918A]">
+            Pesanan Hari Ini
+          </div>
+          <div className="mt-1 text-xl font-bold text-[#242424] tabular-nums">
+            {todayOrderCounts?.totalToday ?? summary?.orders_count ?? 0}
+          </div>
+        </Card>
+        <Card className="px-3.5 py-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#965D14]">
+            Pesanan Baru
+          </div>
+          <div className="mt-1 text-xl font-bold text-[#965D14] tabular-nums">
+            {todayOrderCounts?.newCount ?? 0}
+          </div>
+        </Card>
+        <Card className="px-3.5 py-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#1D4ED8]">
+            Sedang Diproses
+          </div>
+          <div className="mt-1 text-xl font-bold text-[#1D4ED8] tabular-nums">
+            {todayOrderCounts?.processingCount ?? 0}
+          </div>
+        </Card>
+        <Card className="px-3.5 py-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#1E6B47]">
+            Pesanan Selesai
+          </div>
+          <div className="mt-1 text-xl font-bold text-[#1E6B47] tabular-nums">
+            {todayOrderCounts?.completedCount ?? 0}
+          </div>
+        </Card>
+      </div>
 
       {/* Primary KPIs */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">

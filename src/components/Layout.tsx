@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { Badge } from '@/components/ui';
+import { NotificationBell } from '@/components/NotificationBell';
 
 interface NavItem {
   label: string;
@@ -189,6 +190,7 @@ export function Layout() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <NotificationBell />
             <Badge variant="neutral">{role ? role.toUpperCase() : 'STAFF'}</Badge>
           </div>
         </header>
