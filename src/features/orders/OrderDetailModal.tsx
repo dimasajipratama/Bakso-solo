@@ -32,20 +32,55 @@ export function OrderDetailModal({
     setShowReceipt(false);
   }, [order?.id]);
 
-  const { data: orderDetail, isLoading } = useQuery({
+  const { data: orderDetail, isLoading, isError, error } = useQuery({
     queryKey: ['order-detail', businessId, order?.id],
     enabled: !!order?.id && !!businessId,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('orders')
-        .select(
-          '*, customers(name, phone), order_items(*), order_promos(*), payments(*)',
-        )
-        .eq('id', order!.id)
-        .eq('business_id', businessId!)
-        .single();
-      if (error) throw error;
-      return data as OrderDetail;
+      const orderId = order!.id;
+      const bizId = businessId!;
+
+      const [orderRes, itemsRes, promosRes, paymentsRes] = await Promise.all([
+        supabase
+          .from('orders')
+          .select('*, customers(name, phone)')
+          .eq('id', orderId)
+          .eq('business_id', bizId)
+          .single(),
+        supabase
+          .from('order_items')
+          .select('*')
+          .eq('order_id', orderId)
+          .eq('business_id', bizId)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true }),
+        supabase
+          .from('order_promos')
+          .select('*')
+          .eq('order_id', orderId)
+          .eq('business_id', bizId)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true }),
+        supabase
+          .from('payments')
+          .select('*')
+          .eq('order_id', orderId)
+          .eq('business_id', bizId)
+          .order('paid_at', { ascending: true })
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true }),
+      ]);
+
+      if (orderRes.error) throw orderRes.error;
+      if (itemsRes.error) throw itemsRes.error;
+      if (promosRes.error) throw promosRes.error;
+      if (paymentsRes.error) throw paymentsRes.error;
+
+      return {
+        ...orderRes.data,
+        order_items: itemsRes.data ?? [],
+        order_promos: promosRes.data ?? [],
+        payments: paymentsRes.data ?? [],
+      } as OrderDetail;
     },
   });
 
@@ -153,6 +188,10 @@ export function OrderDetailModal({
             {isLoading ? (
               <div className="rounded-md border border-[#E9E6E0] px-3 py-4 text-center text-xs text-[#96918A]">
                 Memuat rincian item...
+              </div>
+            ) : isError ? (
+              <div className="rounded-md border border-[#E9B4B4] bg-[#FDF2F2] px-3 py-4 text-center text-xs text-[#A32D2C]">
+                Gagal memuat rincian pesanan: {error instanceof Error ? error.message : 'Terjadi kesalahan'}
               </div>
             ) : !orderDetail || orderDetail.order_items.length === 0 ? (
               <div className="rounded-md border border-[#E9E6E0] px-3 py-4 text-center text-xs text-[#96918A]">
