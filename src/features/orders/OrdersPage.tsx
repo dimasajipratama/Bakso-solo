@@ -7,6 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { formatIDR, formatDateTime, generateIdempotencyKey } from '@/lib/format';
 import type { Order, PaymentMethod } from '@/types/database';
 import { Badge, Button, Card, EmptyState, Modal, PageHeader } from '@/components/ui';
+import { OrderDetailModal } from './OrderDetailModal';
 
 export function OrdersPage() {
   const { businessId, hasPermission } = useAuth();
@@ -344,80 +345,12 @@ export function OrdersPage() {
       </Card>
 
       {/* Order Detail Modal */}
-      <Modal
-        open={!!detailOrder}
+      {/* Order Detail & Receipt Modal */}
+      <OrderDetailModal
+        order={detailOrder}
         onClose={() => setDetailOrder(null)}
-        title={`Detail Pesanan ${detailOrder?.order_number ?? ''}`}
-      >
-        {detailOrder && (
-          <div className="space-y-3 text-[13px]">
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <div className="text-xs text-[#96918A]">Pelanggan</div>
-                <div className="font-medium text-[#242424]">
-                  {detailOrder.customers?.name ?? 'Umum'}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#96918A]">Jenis Pesanan</div>
-                <div className="font-medium text-[#242424]">
-                  {detailOrder.order_type === 'delivery'
-                    ? 'Delivery'
-                    : detailOrder.order_type === 'pickup'
-                      ? 'Pickup'
-                      : 'Dine-in'}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#96918A]">Status</div>
-                <div className="mt-0.5">
-                  <Badge variant={statusVariant(detailOrder.status)}>{detailOrder.status}</Badge>
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#96918A]">Waktu</div>
-                <div className="text-[#242424] tabular-nums">
-                  {formatDateTime(detailOrder.created_at)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#96918A]">Total</div>
-                <div className="font-semibold text-[#242424] tabular-nums">
-                  {formatIDR(detailOrder.total_amount)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#96918A]">Dibayar</div>
-                <div className="text-[#242424] tabular-nums">
-                  {formatIDR(detailOrder.paid_amount)}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="text-xs text-[#96918A]">Alamat</div>
-              <div className="mt-1 whitespace-pre-wrap rounded-md border border-[#E9E6E0] bg-[#F7F6F2] px-3 py-2 text-[#242424]">
-                {detailOrder.address || '-'}
-              </div>
-            </div>
-
-            {detailOrder.notes && (
-              <div>
-                <div className="text-xs text-[#96918A]">Catatan</div>
-                <div className="mt-1 whitespace-pre-wrap rounded-md border border-[#E9E6E0] bg-[#F7F6F2] px-3 py-2 text-[#242424]">
-                  {detailOrder.notes}
-                </div>
-              </div>
-            )}
-
-            <div className="flex justify-end pt-2">
-              <Button variant="secondary" onClick={() => setDetailOrder(null)}>
-                Tutup
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+        statusVariant={statusVariant}
+      />
 
       {/* Payment Modal */}
       <Modal

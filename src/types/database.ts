@@ -80,7 +80,57 @@ export interface Order {
   stock_override_used: boolean;
   created_at: string;
   completed_at: string | null;
-  customers?: { name: string } | null;
+  customers?: { name: string; phone?: string | null } | null;
+}
+
+export interface OrderItem {
+  id: string;
+  business_id: string;
+  order_id: string;
+  product_id: string;
+  product_name_snapshot: string;
+  unit_price_snapshot: number;
+  quantity: number;
+  line_total: number;
+  is_promo_item: boolean;
+  promo_id: string | null;
+}
+
+export interface OrderPromo {
+  id: string;
+  business_id: string;
+  order_id: string;
+  promo_id: string;
+  promo_name_snapshot: string;
+  free_product_id: string;
+  free_product_name_snapshot: string;
+  free_quantity: number;
+  discount_value: number;
+}
+
+export interface Payment {
+  id: string;
+  business_id: string;
+  order_id: string;
+  payment_method: PaymentMethod;
+  amount: number;
+  status: string;
+  reference_number: string | null;
+  paid_at: string;
+  created_at: string;
+}
+
+export interface BusinessInfo {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+}
+
+export interface OrderDetail extends Order {
+  order_items: OrderItem[];
+  order_promos: OrderPromo[];
+  payments: Payment[];
 }
 
 export interface CashSession {
