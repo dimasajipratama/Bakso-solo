@@ -137,6 +137,7 @@ export interface CashSession {
   id: string;
   business_id: string;
   pic_user_id: string;
+  operational_date?: string;
   status: 'open' | 'closed';
   opening_cash: number;
   cash_in_total: number;
@@ -146,6 +147,7 @@ export interface CashSession {
   discrepancy: number | null;
   opened_at: string;
   closed_at: string | null;
+  closed_by?: string | null;
   profiles?: { full_name: string } | null;
 }
 

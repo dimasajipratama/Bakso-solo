@@ -8,7 +8,7 @@ import type { CashSession } from '@/types/database';
 import { Badge, Button, Card, EmptyState, PageHeader } from '@/components/ui';
 
 export function ShiftsPage() {
-  const { businessId, user, hasPermission } = useAuth();
+  const { businessId, hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const [openingCash, setOpeningCash] = useState('0');
   const [physicalCount, setPhysicalCount] = useState('');
@@ -29,9 +29,12 @@ export function ShiftsPage() {
     },
   });
 
-  const activeShift = sessions?.find(
-    (s) => s.status === 'open' && s.pic_user_id === user?.id
-  );
+  const activeShift = sessions?.find((s) => s.status === 'open');
+  const todayJakarta = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+  }).format(new Date());
+  const isPreviousDayShiftOpen =
+    !!activeShift?.operational_date && activeShift.operational_date < todayJakarta;
 
   const openMutation = useMutation({
     mutationFn: async () => {
@@ -106,32 +109,47 @@ export function ShiftsPage() {
         <Card className="max-w-md space-y-3.5 border-[#CCE5D7] bg-[#EEF7F2]/40 p-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-[14px] font-semibold text-[#242424]">Shift Anda Sedang Aktif</h2>
-              <p className="text-xs text-[#77736D] tabular-nums">
-                Kas Awal: {formatIDR(activeShift.opening_cash)}
+              <h2 className="text-[14px] font-semibold text-[#242424]">Shift Aktif Bersama</h2>
+              <p className="text-xs text-[#77736D]">
+                Shift dibuka oleh {activeShift.profiles?.full_name ?? 'Kasir'},{' '}
+                {formatDateTime(activeShift.opened_at)}
+              </p>
+              <p className="mt-1 text-xs text-[#77736D] tabular-nums">
+                Kas Awal: {formatIDR(activeShift.opening_cash)} · Kas Diharapkan:{' '}
+                {formatIDR(activeShift.expected_cash)}
               </p>
             </div>
             <Badge variant="success">Aktif</Badge>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-[#242424]">
-              Hitung Kas Fisik Akhir (IDR)
-            </label>
-            <input
-              type="number"
-              value={physicalCount}
-              onChange={(e) => setPhysicalCount(e.target.value)}
-              placeholder="Masukkan jumlah uang fisik di laci"
-              className="mt-1 w-full rounded-md border border-[#D8D3CA] bg-white px-3 py-2 text-[13px] text-[#242424] tabular-nums focus:border-[#A74738] focus:outline-none"
-            />
-          </div>
-          <Button
-            variant="danger"
-            onClick={() => closeMutation.mutate()}
-            disabled={closeMutation.isPending || !physicalCount}
-          >
-            {closeMutation.isPending ? 'Menutup...' : 'Tutup Shift'}
-          </Button>
+          {isPreviousDayShiftOpen && (
+            <div className="rounded-md border border-[#E9D8A6] bg-[#FFFBEB] px-3 py-2 text-xs text-[#8A5A00]">
+              Shift tanggal {activeShift.operational_date} masih aktif. Tutup shift ini terlebih
+              dahulu sebelum membuka shift hari ini.
+            </div>
+          )}
+          {hasPermission('shifts.close') && (
+            <>
+              <div>
+                <label className="block text-xs font-medium text-[#242424]">
+                  Hitung Kas Fisik Akhir (IDR)
+                </label>
+                <input
+                  type="number"
+                  value={physicalCount}
+                  onChange={(e) => setPhysicalCount(e.target.value)}
+                  placeholder="Masukkan jumlah uang fisik di laci"
+                  className="mt-1 w-full rounded-md border border-[#D8D3CA] bg-white px-3 py-2 text-[13px] text-[#242424] tabular-nums focus:border-[#A74738] focus:outline-none"
+                />
+              </div>
+              <Button
+                variant="danger"
+                onClick={() => closeMutation.mutate()}
+                disabled={closeMutation.isPending || !physicalCount}
+              >
+                {closeMutation.isPending ? 'Menutup...' : 'Tutup Shift'}
+              </Button>
+            </>
+          )}
         </Card>
       )}
 

@@ -1,7 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, CheckCircle, XCircle, CreditCard, ShoppingBag, Eye } from 'lucide-react';
+import {
+  Plus,
+  CheckCircle,
+  XCircle,
+  CreditCard,
+  ShoppingBag,
+  Eye,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { formatIDR, formatDateTime, generateIdempotencyKey } from '@/lib/format';
@@ -9,10 +19,35 @@ import type { Order, PaymentMethod } from '@/types/database';
 import { Badge, Button, Card, EmptyState, Modal, PageHeader } from '@/components/ui';
 import { OrderDetailModal } from './OrderDetailModal';
 
+function getTodayJakartaYMD(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function shiftYMD(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatDateIndoLong(ymd: string): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(`${ymd}T12:00:00+07:00`));
+}
+
 export function OrdersPage() {
   const { businessId, hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayJakartaYMD());
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [payAmount, setPayAmount] = useState('');
@@ -21,22 +56,57 @@ export function OrdersPage() {
   const [overrideReason, setOverrideReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const { data: orders, isLoading } = useQuery({
-    queryKey: ['orders', businessId, statusFilter],
+  const { data: dateOrders, isLoading } = useQuery({
+    queryKey: ['orders', businessId, selectedDate],
     enabled: !!businessId,
     queryFn: async () => {
       let q = supabase
         .from('orders')
         .select('*, customers(name)')
         .eq('business_id', businessId!)
-        .order('created_at', { ascending: false })
-        .limit(50);
-      if (statusFilter !== 'all') q = q.eq('status', statusFilter);
+        .order('created_at', { ascending: false });
+
+      if (selectedDate !== 'all') {
+        q = q
+          .gte('created_at', `${selectedDate}T00:00:00+07:00`)
+          .lte('created_at', `${selectedDate}T23:59:59.999+07:00`);
+      } else {
+        q = q.limit(200);
+      }
+
       const { data, error } = await q;
       if (error) throw error;
       return data as Order[];
     },
   });
+
+  const orders = useMemo(() => {
+    const list = dateOrders ?? [];
+    if (statusFilter === 'all') return list;
+    return list.filter((o) => o.status === statusFilter);
+  }, [dateOrders, statusFilter]);
+
+  const dailySummary = useMemo(() => {
+    const list = dateOrders ?? [];
+    const active = list.filter((o) => o.status !== 'cancelled');
+    const completedCount = list.filter((o) => o.status === 'completed').length;
+    const cancelledCount = list.filter((o) => o.status === 'cancelled').length;
+    const totalOrderValue = active.reduce((sum, o) => sum + Number(o.total_amount ?? 0), 0);
+    const totalPaid = active.reduce((sum, o) => sum + Number(o.paid_amount ?? 0), 0);
+    const totalUnpaid = active.reduce(
+      (sum, o) => sum + Math.max(0, Number(o.total_amount ?? 0) - Number(o.paid_amount ?? 0)),
+      0
+    );
+
+    return {
+      totalOrders: list.length,
+      totalOrderValue,
+      totalPaid,
+      completedCount,
+      cancelledCount,
+      totalUnpaid,
+    };
+  }, [dateOrders]);
 
   const payMutation = useMutation({
     mutationFn: async () => {
@@ -125,22 +195,122 @@ export function OrdersPage() {
         </div>
       )}
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-1.5">
-        {['all', 'pending', 'processing', 'completed', 'cancelled'].map((st) => (
+      {/* Filter Tabs & Date Picker */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap gap-1.5">
+          {['all', 'pending', 'processing', 'completed', 'cancelled'].map((st) => (
+            <button
+              key={st}
+              onClick={() => setStatusFilter(st)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
+                statusFilter === st
+                  ? 'bg-[#A74738] text-white'
+                  : 'border border-[#E9E6E0] bg-white text-[#77736D] hover:bg-[#F1EFEA] hover:text-[#242424]'
+              }`}
+            >
+              {st === 'all' ? 'Semua' : st}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
-            key={st}
-            onClick={() => setStatusFilter(st)}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
-              statusFilter === st
+            type="button"
+            onClick={() =>
+              setSelectedDate((prev) =>
+                prev === 'all' ? shiftYMD(getTodayJakartaYMD(), -1) : shiftYMD(prev, -1)
+              )
+            }
+            title="Tanggal sebelumnya"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#E9E6E0] bg-white text-[#77736D] transition-colors hover:bg-[#F1EFEA] hover:text-[#242424]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+
+          <label className="relative inline-flex items-center gap-2 rounded-md border border-[#E9E6E0] bg-white px-3 py-1.5 text-xs font-medium text-[#242424] hover:bg-[#F7F6F2]">
+            <Calendar className="h-3.5 w-3.5 text-[#77736D]" />
+            <span>
+              {selectedDate === 'all' ? 'Semua Tanggal' : formatDateIndoLong(selectedDate)}
+            </span>
+            <input
+              type="date"
+              value={selectedDate === 'all' ? '' : selectedDate}
+              onChange={(e) => {
+                if (e.target.value) setSelectedDate(e.target.value);
+              }}
+              aria-label="Pilih tanggal"
+              className="absolute inset-0 cursor-pointer opacity-0"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedDate((prev) =>
+                prev === 'all' ? getTodayJakartaYMD() : shiftYMD(prev, 1)
+              )
+            }
+            title="Tanggal berikutnya"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#E9E6E0] bg-white text-[#77736D] transition-colors hover:bg-[#F1EFEA] hover:text-[#242424]"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedDate('all')}
+            className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              selectedDate === 'all'
                 ? 'bg-[#A74738] text-white'
                 : 'border border-[#E9E6E0] bg-white text-[#77736D] hover:bg-[#F1EFEA] hover:text-[#242424]'
             }`}
           >
-            {st === 'all' ? 'Semua' : st}
+            Semua Tanggal
           </button>
-        ))}
+        </div>
       </div>
+
+      {/* Compact Daily Summary */}
+      <Card className="px-4 py-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div>
+            <p className="text-[11px] font-medium text-[#77736D]">Jumlah Pesanan</p>
+            <p className="mt-0.5 text-sm font-semibold text-[#242424] tabular-nums">
+              {dailySummary.totalOrders}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-medium text-[#77736D]">Total Nilai Pesanan</p>
+            <p className="mt-0.5 text-sm font-semibold text-[#242424] tabular-nums">
+              {formatIDR(dailySummary.totalOrderValue)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-medium text-[#77736D]">Pembayaran Diterima</p>
+            <p className="mt-0.5 text-sm font-semibold text-[#1E6B47] tabular-nums">
+              {formatIDR(dailySummary.totalPaid)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-medium text-[#77736D]">Pesanan Selesai</p>
+            <p className="mt-0.5 text-sm font-semibold text-[#242424] tabular-nums">
+              {dailySummary.completedCount}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-medium text-[#77736D]">Pesanan Dibatalkan</p>
+            <p className="mt-0.5 text-sm font-semibold text-[#A32D2C] tabular-nums">
+              {dailySummary.cancelledCount}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-medium text-[#77736D]">Sisa Belum Lunas</p>
+            <p className="mt-0.5 text-sm font-semibold text-[#B45309] tabular-nums">
+              {formatIDR(dailySummary.totalUnpaid)}
+            </p>
+          </div>
+        </div>
+      </Card>
 
       {/* Orders List (Mobile) & Table (Desktop) */}
       <Card className="overflow-hidden">
